@@ -1,6 +1,7 @@
 import { ref } from 'vue'
-import { db, type OutboxItem } from '@/db'
+import { db } from '@/db'
 import { generatePbId } from '@/utils/id'
+import { saveCreate, saveDelete } from '@/utils/outbox'
 
 export interface CrossInput {
   from_pair: string
@@ -45,30 +46,13 @@ export function useCross(pairId: string) {
       line: data.line || null,
     }
     const record = { ...payload, id, created: now, updated: now }
-    await db.cross_connections.put(record)
-    await db.outbox.add({
-      collection: 'cross_connections',
-      recordId: id,
-      operation: 'create',
-      payload: { ...payload, id },
-      clientUpdatedAt: now,
-      status: 'pending',
-    } as OutboxItem)
+    await saveCreate('cross_connections', record, { ...payload, id }, now)
     await load()
     return record
   }
 
   async function remove(id: string) {
-    const now = new Date().toISOString()
-    await db.cross_connections.delete(id)
-    await db.outbox.add({
-      collection: 'cross_connections',
-      recordId: id,
-      operation: 'delete',
-      payload: { id },
-      clientUpdatedAt: now,
-      status: 'pending',
-    } as OutboxItem)
+    await saveDelete('cross_connections', id)
     await load()
   }
 

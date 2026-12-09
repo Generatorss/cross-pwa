@@ -5,6 +5,7 @@ import { useCrud } from '@/composables/useCrud'
 import { useAuth } from '@/composables/useAuth'
 import { syncAll } from '@/sync/engine'
 import { db } from '@/db'
+import { countUnsynced } from '@/utils/outbox'
 import { countCascade, countCascadeMany, cascadeDelete, cascadeConfirmText } from '@/utils/cascade'
 
 interface BoxRecord {
@@ -24,7 +25,7 @@ const objectId = ref('')
 const objectName = ref('')
 
 const crud = useCrud<BoxRecord>('boxes')
-const { isAdmin, isViewer, canEdit } = useAuth()
+const { isAdmin, canManageStructure: canEdit } = useAuth()
 const form = ref({ number: '', type: '', notes: '' })
 const editingId = ref<string | null>(null)
 const syncStatus = ref('')
@@ -58,7 +59,7 @@ function toggleSelectAll() {
 }
 
 async function refreshPending() {
-  pendingCount.value = await db.outbox.where('status').equals('pending').count()
+  pendingCount.value = await countUnsynced()
 }
 
 async function save() {
@@ -136,7 +137,7 @@ async function sync() {
   syncStatus.value = 'Синхронизация…'
   try {
     const r = await syncAll()
-    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}`
+    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}${r.conflicted ? `, конфликтов: ${r.conflicted}` : ''}`
     await crud.load()
     await refreshPending()
   } catch (e: any) {
@@ -191,7 +192,7 @@ onMounted(async () => {
 
     <p v-if="syncStatus" class="sync-status">{{ syncStatus }}</p>
 
-    <p v-if="isViewer" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
+    <p v-if="!canEdit" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
     <form v-if="canEdit" @submit.prevent="save" class="form">
       <input v-model="form.number" placeholder="Номер бокса *" required />
       <input v-model="form.type" placeholder="Тип (например, 100-парный)" />

@@ -2,11 +2,16 @@
 import { ref } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { pb } from '@/api/pocketbase'
-import { startAutoSync, online, syncing, pendingCount, lastSyncAt, lastError, runSync } from '@/composables/useAutoSync'
+import { startAutoSync, online, syncing, pendingCount, lastSyncAt, lastError, runSync, refreshPending } from '@/composables/useAutoSync'
+import { isSyncRunning, listSyncIssues, resolveSyncIssue } from '@/sync/engine'
+import { switchUserDatabase, type OutboxItem } from '@/db'
 
 const sidebarOpen = ref(false)
 const user = ref<any>(pb.authStore.model)
 const router = useRouter()
+const showSyncIssues = ref(false)
+const syncIssues = ref<OutboxItem[]>([])
+const resolvingIssue = ref<number | null>(null)
 
 pb.authStore.onChange(() => {
   user.value = pb.authStore.model
@@ -14,8 +19,45 @@ pb.authStore.onChange(() => {
 
 startAutoSync()
 
-function logout() {
+async function openSyncIssues() {
+  syncIssues.value = await listSyncIssues()
+  showSyncIssues.value = true
+}
+
+function collectionLabel(collection: string) {
+  const labels: Record<string, string> = {
+    objects: 'Объект', cabinets: 'Шкаф', racks: 'Стойка', boxes: 'Бокс',
+    plints: 'Плинт', pairs: 'Пара', cables: 'Кабель', cores: 'Жила',
+    cross_connections: 'Кроссировка', local_equipment: 'Оборудование',
+    lines: 'Линия', faults: 'Неисправность', fault_types: 'Тип неисправности',
+  }
+  return labels[collection] || collection
+}
+
+async function resolveIssue(item: OutboxItem, choice: 'accept-server' | 'keep-local' | 'retry') {
+  if (!item.id || resolvingIssue.value !== null) return
+  if (choice === 'keep-local' && !confirm('Записать локальную версию поверх текущей версии на сервере? Это может перезаписать чужие изменения.')) return
+  resolvingIssue.value = item.id
+  try {
+    await resolveSyncIssue(item.id, choice)
+    syncIssues.value = await listSyncIssues()
+    await refreshPending()
+    if (choice === 'retry') await runSync()
+    else router.go(0)
+  } catch (error: any) {
+    alert(`Не удалось обработать конфликт: ${error?.message || error}`)
+  } finally {
+    resolvingIssue.value = null
+  }
+}
+
+async function logout() {
+  if (isSyncRunning()) {
+    alert('Дождитесь завершения синхронизации, затем выйдите из системы.')
+    return
+  }
   pb.authStore.clear()
+  await switchUserDatabase(null)
   router.push('/login')
 }
 
@@ -55,11 +97,12 @@ function netTitle() {
         >
           <span class="dot"></span>{{ syncing ? 'Синхронизация…' : online ? 'Онлайн' : 'Офлайн' }}
         </button>
-        <span
+        <button
           v-if="pendingCount && user"
           class="pending-badge"
-          :title="`Не отправлено на сервер: ${pendingCount}`"
-        >📤 {{ pendingCount }}</span>
+          :title="`Не отправлено на сервер: ${pendingCount}. Нажмите для просмотра ошибок и конфликтов.`"
+          @click="openSyncIssues"
+        >📤 {{ pendingCount }} · очередь</button>
         <div v-if="user" class="user-chip">
           <span class="user-email">{{ user.email }}</span>
           <span class="user-role" :class="`role-${user.role || 'none'}`">{{ user.role || 'нет роли' }}</span>
@@ -70,6 +113,25 @@ function netTitle() {
       <div class="content">
         <RouterView />
       </div>
+    <div v-if="showSyncIssues" class="modal-backdrop" @click.self="showSyncIssues = false">
+      <section class="sync-issues-modal">
+        <div class="modal-heading">
+          <h2>Проблемы синхронизации</h2>
+          <button @click="showSyncIssues = false">Закрыть</button>
+        </div>
+        <p v-if="!syncIssues.length">Ошибок и конфликтов нет. Ожидающие операции будут отправлены автоматически.</p>
+        <article v-for="item in syncIssues" :key="item.id" class="sync-issue">
+          <strong>{{ collectionLabel(item.collection) }} · {{ item.recordId }}</strong>
+          <span class="issue-status">{{ item.status === 'conflicted' ? 'Конфликт данных' : item.status === 'failed' ? 'Ошибка отправки' : 'Ожидает повторной отправки' }}</span>
+          <p>{{ item.lastError || 'Подробности отсутствуют.' }}</p>
+          <div class="issue-actions">
+            <button v-if="item.status === 'conflicted'" :disabled="resolvingIssue !== null" @click="resolveIssue(item, 'accept-server')">Принять серверную версию</button>
+            <button v-if="item.status === 'conflicted'" :disabled="resolvingIssue !== null" @click="resolveIssue(item, 'keep-local')">Оставить локальную</button>
+            <button v-if="item.status !== 'conflicted'" :disabled="resolvingIssue !== null" @click="resolveIssue(item, 'retry')">Повторить отправку</button>
+          </div>
+        </article>
+      </section>
+    </div>
     </main>
   </div>
 </template>
@@ -118,8 +180,16 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .pending-badge {
   background: #fbbf24; color: #78350f;
   padding: 0.2rem 0.6rem; border-radius: 12px;
-  font-size: 0.75rem; font-weight: 500;
+  font-size: 0.75rem; font-weight: 500; border: 0; cursor: pointer;
 }
+.modal-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(15, 23, 42, .55); display: grid; place-items: center; padding: 1rem; }
+.sync-issues-modal { width: min(760px, 100%); max-height: 85vh; overflow: auto; background: #fff; border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; gap: .85rem; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.modal-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.modal-heading button, .issue-actions button { padding: .4rem .65rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; }
+.sync-issue { border: 1px solid #e2e8f0; border-radius: 8px; padding: .8rem; display: flex; flex-direction: column; gap: .45rem; }
+.issue-status { color: #b45309; font-size: .85rem; }
+.sync-issue p { color: #475569; font-size: .9rem; overflow-wrap: anywhere; }
+.issue-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .logout-btn {
   padding: 0.25rem 0.6rem; border: 1px solid #cbd5e1;
   background: #fff; border-radius: 6px; cursor: pointer; font-size: 0.85rem;

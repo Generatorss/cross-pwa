@@ -1,4 +1,5 @@
 import PocketBase from 'pocketbase'
+import { switchUserDatabase } from '@/db'
 
 const configuredUrl = (import.meta.env.VITE_PB_URL || '').trim()
 
@@ -9,6 +10,8 @@ export const pb = new PocketBase(configuredUrl || 'http://localhost:8090')
 pb.autoCancellation(false)
 
 pb.authStore.loadFromCookie(document.cookie)
+void switchUserDatabase(pb.authStore.model?.id || null)
 pb.authStore.onChange(() => {
+  void switchUserDatabase(pb.authStore.model?.id || null)
   document.cookie = pb.authStore.exportToCookie({ httpOnly: false })
 })

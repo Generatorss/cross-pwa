@@ -1,13 +1,25 @@
 import Dexie, { type Table } from 'dexie'
 
+export type OutboxStatus = 'pending' | 'processing' | 'conflicted' | 'failed'
+export type OutboxOperation = 'create' | 'update' | 'delete'
+
 export interface OutboxItem {
   id?: number
+  /** Stable operation id. Kept across retries. */
+  opId: string
+  /** Stable installation id, used for diagnostics and conflict reports. */
+  deviceId: string
   collection: string
   recordId: string
-  operation: 'create' | 'update' | 'delete'
-  payload: any
+  operation: OutboxOperation
+  payload: Record<string, any>
   clientUpdatedAt: string
-  status: 'pending' | 'synced' | 'conflicted'
+  createdAt: string
+  baseUpdated?: string
+  attempts: number
+  lastAttemptAt?: string
+  lastError?: string
+  status: OutboxStatus
 }
 
 export class CrossDB extends Dexie {
@@ -27,8 +39,8 @@ export class CrossDB extends Dexie {
   fault_types!: Table<any>
   faults!: Table<any>
 
-  constructor() {
-    super('CrossDB')
+  constructor(databaseName = 'CrossDB') {
+    super(databaseName)
     this.version(4).stores({
       objects: 'id, name, updated',
       cabinets: 'id, object, name, updated',
@@ -49,7 +61,76 @@ export class CrossDB extends Dexie {
     this.version(5).stores({
       faults: 'id, pair, wire, status, fault_type, updated',
     })
+    this.version(6).stores({
+      outbox: '++id, &opId, collection, recordId, status, clientUpdatedAt, createdAt, [collection+recordId+status]',
+    }).upgrade(async (tx) => {
+      // Preserve already queued work from v4/v5. Add retry metadata in place.
+      await tx.table('outbox').where('status').equals('synced').delete()
+      await tx.table('outbox').toCollection().modify((item: any) => {
+        item.opId ||= `legacy_${item.id}`
+        item.deviceId ||= 'legacy-device'
+        item.createdAt ||= item.clientUpdatedAt || new Date().toISOString()
+        item.attempts ||= 0
+        if (item.status === 'processing') item.status = 'pending'
+      })
+    })
   }
 }
 
-export const db = new CrossDB()
+// Each authenticated account gets a separate IndexedDB database. The legacy
+// CrossDB database is imported once into the first account that opens it.
+export let db = new CrossDB('CrossDB_guest')
+let activeDatabaseName = 'CrossDB_guest'
+let switchingDatabase: Promise<void> | null = null
+
+export async function switchUserDatabase(userId: string | null | undefined): Promise<void> {
+  const targetName = userId ? `CrossDB_user_${userId}` : 'CrossDB_guest'
+  if (targetName === activeDatabaseName) return
+  if (switchingDatabase) await switchingDatabase
+  if (targetName === activeDatabaseName) return
+
+  switchingDatabase = (async () => {
+    const target = new CrossDB(targetName)
+    await target.open()
+
+    if (userId) {
+      const legacy = new CrossDB('CrossDB')
+      try {
+        await legacy.open()
+        let ownsLegacyData = false
+        await legacy.transaction('rw', legacy.meta, async () => {
+          const legacyOwner = await legacy.meta.get('owner_id')
+          if (!legacyOwner) {
+            // Claim the legacy shared DB atomically; another account cannot import it.
+            await legacy.meta.add({ key: 'owner_id', value: userId })
+            ownsLegacyData = true
+          } else {
+            ownsLegacyData = legacyOwner.value === userId
+          }
+        })
+        const imported = await target.meta.get('legacy_import_done')
+        if (!imported && ownsLegacyData) {
+          for (const sourceTable of legacy.tables) {
+            const records = await sourceTable.toArray()
+            if (!records.length) continue
+            const targetTable = target.table(sourceTable.name)
+            if (await targetTable.count() === 0) await targetTable.bulkPut(records)
+          }
+        }
+        if (!imported) await target.meta.put({ key: 'legacy_import_done', value: true })
+      } finally {
+        legacy.close()
+      }
+    }
+
+    db.close()
+    db = target
+    activeDatabaseName = targetName
+  })()
+
+  try {
+    await switchingDatabase
+  } finally {
+    switchingDatabase = null
+  }
+}

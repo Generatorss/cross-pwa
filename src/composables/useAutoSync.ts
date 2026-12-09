@@ -1,6 +1,8 @@
 import { ref } from 'vue'
 import { pb, pbUrlMissing } from '@/api/pocketbase'
 import { db } from '@/db'
+import { countUnsynced } from '@/utils/outbox'
+import { switchUserDatabase } from '@/db'
 import { syncAll } from '@/sync/engine'
 
 /**
@@ -21,17 +23,19 @@ export const pendingCount = ref(0)
 let started = false
 
 export async function refreshPending() {
-  pendingCount.value = await db.outbox.where('status').equals('pending').count()
+  pendingCount.value = await countUnsynced()
 }
 
 /** Полный цикл push+pull (ручная кнопка, online-событие). */
-export async function runSync(): Promise<{ pushed: number; pulled: number; failed: number } | null> {
+export async function runSync(): Promise<{ pushed: number; pulled: number; failed: number; conflicted: number } | null> {
   if (syncing.value || pbUrlMissing || !navigator.onLine || !pb.authStore.isValid) return null
   syncing.value = true
   try {
     const result = await syncAll()
     lastSyncAt.value = new Date().toISOString()
-    lastError.value = ''
+    lastError.value = result.failed || result.conflicted
+      ? `Ошибок: ${result.failed}; конфликтов: ${result.conflicted}. Откройте очередь синхронизации.`
+      : ''
     return result
   } catch (e: any) {
     lastError.value = e?.message || 'Ошибка синхронизации'
@@ -76,8 +80,9 @@ export function startAutoSync() {
   setInterval(() => autoSync('interval'), AUTO_SYNC_INTERVAL_MS)
   setInterval(refreshPending, PENDING_POLL_MS)
 
-  pb.authStore.onChange(() => {
-    if (pb.authStore.isValid) runSync()
+  pb.authStore.onChange(async () => {
+    await switchUserDatabase(pb.authStore.model?.id || null)
+    if (pb.authStore.isValid) await runSync()
   })
 
   refreshPending()

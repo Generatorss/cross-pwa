@@ -5,6 +5,7 @@ import { usePlints, type PlintRecord } from '@/composables/usePlints'
 import { useAuth } from '@/composables/useAuth'
 import { syncAll } from '@/sync/engine'
 import { db } from '@/db'
+import { countUnsynced } from '@/utils/outbox'
 import { countCascade, countCascadeMany, cascadeDelete, cascadeConfirmText } from '@/utils/cascade'
 
 const route = useRoute()
@@ -18,7 +19,7 @@ const objectId = ref('')
 const objectName = ref('')
 
 const crud = usePlints()
-const { isAdmin, isViewer, canEdit } = useAuth()
+const { isAdmin, canManageStructure: canEdit } = useAuth()
 const form = ref({ number: '', type: '', pair_count: 10 })
 const editingId = ref<string | null>(null)
 const syncStatus = ref('')
@@ -52,7 +53,7 @@ function toggleSelectAll() {
 }
 
 async function refreshPending() {
-  pendingCount.value = await db.outbox.where('status').equals('pending').count()
+  pendingCount.value = await countUnsynced()
 }
 
 async function save() {
@@ -133,7 +134,7 @@ async function sync() {
   syncStatus.value = 'Синхронизация…'
   try {
     const r = await syncAll()
-    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}`
+    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}${r.conflicted ? `, конфликтов: ${r.conflicted}` : ''}`
     await crud.load()
     await refreshPending()
   } catch (e: any) {
@@ -195,7 +196,7 @@ onMounted(async () => {
 
     <p v-if="syncStatus" class="sync-status">{{ syncStatus }}</p>
 
-    <p v-if="isViewer" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
+    <p v-if="!canEdit" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
     <p class="hint">
       При создании плинта автоматически создаётся N пар (по полю «Пар»).
       Количество пар нельзя изменить после создания.

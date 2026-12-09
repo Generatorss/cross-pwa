@@ -4,7 +4,7 @@ import { useCrud } from '@/composables/useCrud'
 import { useAuth } from '@/composables/useAuth'
 import { syncAll } from '@/sync/engine'
 import { db } from '@/db'
-import { enqueueDelete, enqueueUpdate } from '@/utils/outbox'
+import { countUnsynced, saveDelete, saveUpdate } from '@/utils/outbox'
 
 const { isAdmin, isViewer, canEdit } = useAuth()
 
@@ -21,7 +21,7 @@ const syncStatus = ref('')
 const pendingCount = ref(0)
 
 async function refreshPending() {
-  pendingCount.value = await db.outbox.where('status').equals('pending').count()
+  pendingCount.value = await countUnsynced()
 }
 
 async function save() {
@@ -64,13 +64,11 @@ async function remove(id: string) {
     return
   try {
     const now = new Date().toISOString()
-    // Отвязываем пары от удаляемой линии (поле необязательное)
-    for (const p of linkedPairs) {
-      await db.pairs.update(p.id, { line: '', updated: now })
-      await enqueueUpdate('pairs', p.id, { line: '' }, now)
-    }
-    await db.lines.delete(id)
-    await enqueueDelete('lines', id, now)
+    // Отвязка пар и удаление линии фиксируются одной локальной транзакцией.
+    await db.transaction('rw', db.pairs, db.lines, db.outbox, db.meta, async () => {
+      for (const p of linkedPairs) await saveUpdate('pairs', p.id, { line: '' }, now)
+      await saveDelete('lines', id, now)
+    })
     await refreshPending()
   } catch (e: any) {
     alert(`Ошибка удаления: ${e.message}`)
@@ -81,7 +79,7 @@ async function sync() {
   syncStatus.value = 'Синхронизация…'
   try {
     const r = await syncAll()
-    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}`
+    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}${r.conflicted ? `, конфликтов: ${r.conflicted}` : ''}`
     await crud.load()
     await refreshPending()
   } catch (e: any) {

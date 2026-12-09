@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { pb, pbUrlMissing } from '@/api/pocketbase'
+import { switchUserDatabase } from '@/db'
+import { runSync } from '@/composables/useAutoSync'
 
 const email = ref('')
 const password = ref('')
@@ -14,7 +16,9 @@ async function submit() {
   busy.value = true
   try {
     await pb.collection('users').authWithPassword(email.value, password.value)
+    await switchUserDatabase(pb.authStore.model?.id || null)
     router.push('/objects')
+    await runSync()
   } catch (e: any) {
     error.value = e?.message || 'Ошибка входа'
   } finally {

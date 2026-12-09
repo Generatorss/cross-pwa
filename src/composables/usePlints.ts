@@ -1,6 +1,7 @@
 import { ref } from 'vue'
-import { db, type OutboxItem } from '@/db'
+import { db } from '@/db'
 import { generatePbId } from '@/utils/id'
+import { saveBatchCreates, saveDelete, saveUpdate } from '@/utils/outbox'
 
 export interface PlintInput {
   box: string
@@ -32,15 +33,6 @@ export function usePlints() {
     const id = generatePbId()
     const now = new Date().toISOString()
     const record = { ...data, id, created: now, updated: now }
-    await db.plints.put(record)
-    await db.outbox.add({
-      collection: 'plints',
-      recordId: id,
-      operation: 'create',
-      payload: { ...data, id },
-      clientUpdatedAt: now,
-      status: 'pending',
-    } as OutboxItem)
 
     // Считаем стартовый номер: max(pair_number) всех пар в этом боксе + 1
     // Если пар в боксе ещё нет — начинаем с 0.
@@ -54,12 +46,16 @@ export function usePlints() {
       }
     }
 
-    // Генерируем пары
+    // Генерируем пары. Плинт и все пары сохраняются одной транзакцией
+    // вместе с соответствующими outbox-операциями.
     const pairCount = Math.max(1, Math.min(100, data.pair_count))
+    const entries: Array<{ collection: string; record: Record<string, any>; payload: Record<string, any> }> = [
+      { collection: 'plints', record, payload: { ...data, id } },
+    ]
     for (let i = 0; i < pairCount; i++) {
       const pairId = generatePbId()
-      const pairNumber = startNumber + i          // сквозной номер в боксе: 0, 1, 2, …
-      const label = `${data.number}-${i}`         // человекочитаемая бирка: "1-0", "1-9"
+      const pairNumber = startNumber + i
+      const label = `${data.number}-${i}`
       const pairRecord = {
         id: pairId,
         plint: id,
@@ -70,11 +66,9 @@ export function usePlints() {
         created: now,
         updated: now,
       }
-      await db.pairs.put(pairRecord)
-      await db.outbox.add({
+      entries.push({
         collection: 'pairs',
-        recordId: pairId,
-        operation: 'create',
+        record: pairRecord,
         payload: {
           id: pairId,
           plint: id,
@@ -83,26 +77,16 @@ export function usePlints() {
           line: null,
           cable_connected: false,
         },
-        clientUpdatedAt: now,
-        status: 'pending',
-      } as OutboxItem)
+      })
     }
+    await saveBatchCreates(entries, now)
 
     await load()
     return record
   }
 
   async function update(id: string, patch: Partial<PlintInput>) {
-    const now = new Date().toISOString()
-    await db.plints.update(id, { ...patch, updated: now })
-    await db.outbox.add({
-      collection: 'plints',
-      recordId: id,
-      operation: 'update',
-      payload: { ...patch },
-      clientUpdatedAt: now,
-      status: 'pending',
-    } as OutboxItem)
+    await saveUpdate('plints', id, patch as Record<string, any>)
     await load()
   }
 
@@ -114,16 +98,7 @@ export function usePlints() {
         `Сначала удалите пары.`
       )
     }
-    const now = new Date().toISOString()
-    await db.plints.delete(id)
-    await db.outbox.add({
-      collection: 'plints',
-      recordId: id,
-      operation: 'delete',
-      payload: { id },
-      clientUpdatedAt: now,
-      status: 'pending',
-    } as OutboxItem)
+    await saveDelete('plints', id)
     await load()
   }
 

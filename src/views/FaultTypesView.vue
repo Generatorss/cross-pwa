@@ -4,8 +4,9 @@ import { useCrud } from '@/composables/useCrud'
 import { useAuth } from '@/composables/useAuth'
 import { syncAll } from '@/sync/engine'
 import { db } from '@/db'
+import { countUnsynced } from '@/utils/outbox'
 
-const { isAdmin, isViewer, canEdit } = useAuth()
+const { isAdmin, canManageDictionaries: canEdit } = useAuth()
 
 interface FaultTypeRecord {
   id: string
@@ -20,7 +21,7 @@ const syncStatus = ref('')
 const pendingCount = ref(0)
 
 async function refreshPending() {
-  pendingCount.value = await db.outbox.where('status').equals('pending').count()
+  pendingCount.value = await countUnsynced()
 }
 
 async function save() {
@@ -74,7 +75,7 @@ async function sync() {
   syncStatus.value = 'Синхронизация…'
   try {
     const r = await syncAll()
-    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}`
+    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}${r.conflicted ? `, конфликтов: ${r.conflicted}` : ''}`
     await crud.load()
     await refreshPending()
   } catch (e: any) {
@@ -106,7 +107,7 @@ onMounted(async () => {
       неисправностей на парах.
     </p>
 
-    <p v-if="isViewer" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
+    <p v-if="!canEdit" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
     <form v-if="canEdit" @submit.prevent="save" class="form">
       <input v-model="form.name" placeholder="Название типа *" required size="40" />
       <input v-model="form.notes" placeholder="Примечания" size="50" />

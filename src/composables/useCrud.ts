@@ -1,6 +1,7 @@
 import { ref } from 'vue'
-import { db, type OutboxItem } from '@/db'
+import { db } from '@/db'
 import { generatePbId } from '@/utils/id'
+import { saveCreate, saveDelete, saveUpdate } from '@/utils/outbox'
 
 export function useCrud<T extends { id: string }>(collection: string) {
   const items = ref<T[]>([])
@@ -19,44 +20,18 @@ export function useCrud<T extends { id: string }>(collection: string) {
     const id = generatePbId()
     const now = new Date().toISOString()
     const record = { ...data, id, created: now, updated: now } as unknown as T
-    await db.table(collection).put(record)
-    await db.outbox.add({
-      collection,
-      recordId: id,
-      operation: 'create',
-      payload: { ...data, id },
-      clientUpdatedAt: now,
-      status: 'pending',
-    } as OutboxItem)
+    await saveCreate(collection, record as Record<string, any>, { ...data, id } as Record<string, any>, now)
     await load()
     return record
   }
 
   async function update(id: string, patch: Partial<T>) {
-    const now = new Date().toISOString()
-    await db.table(collection).update(id, { ...patch, updated: now })
-    await db.outbox.add({
-      collection,
-      recordId: id,
-      operation: 'update',
-      payload: { ...patch },
-      clientUpdatedAt: now,
-      status: 'pending',
-    } as OutboxItem)
+    await saveUpdate(collection, id, patch as Record<string, any>)
     await load()
   }
 
   async function remove(id: string) {
-    const now = new Date().toISOString()
-    await db.table(collection).delete(id)
-    await db.outbox.add({
-      collection,
-      recordId: id,
-      operation: 'delete',
-      payload: { id },
-      clientUpdatedAt: now,
-      status: 'pending',
-    } as OutboxItem)
+    await saveDelete(collection, id)
     await load()
   }
 

@@ -21,16 +21,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-        runtimeCaching: [
-          {
-            urlPattern: /\/api\/collections\/.*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'pocketbase-api',
-              networkTimeoutSeconds: 10,
-            },
-          },
-        ],
+        // Authenticated PocketBase API responses are deliberately NOT cached by
+        // the service worker. Offline data is served from the user's Dexie DB;
+        // caching API responses here could leak one account's data to another.
       },
     }),
   ],
@@ -38,5 +31,8 @@ export default defineConfig({
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
+  },
+  build: {
+    target: 'es2022',
   },
 })

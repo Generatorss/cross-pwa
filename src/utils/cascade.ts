@@ -1,5 +1,5 @@
 import { db } from '@/db'
-import { enqueueDelete, enqueueUpdate } from './outbox'
+import { saveDelete, saveUpdate } from './outbox'
 
 /**
  * Каскадное удаление сверху вниз: объект → шкаф → стойка → бокс → плинт → пара.
@@ -158,7 +158,10 @@ export async function cascadeDelete(
   now = new Date().toISOString()
 ): Promise<CascadeStats> {
   const stats = emptyStats()
-  await cascadeNode(collection, id, now, stats, new Set())
+  // Вся каскадная операция атомарна: локальные записи и outbox фиксируются вместе.
+  await db.transaction('rw', db.tables, async () => {
+    await cascadeNode(collection, id, now, stats, new Set())
+  })
   return stats
 }
 
@@ -186,22 +189,19 @@ async function cascadeNode(
     const crossTo = await db.cross_connections.where('to_pair').equals(id).toArray()
     const crossIds = new Set([...cross, ...crossTo].map((c) => c.id))
     for (const cid of crossIds) {
-      await db.cross_connections.delete(cid)
-      await enqueueDelete('cross_connections', cid, now)
+      await saveDelete('cross_connections', cid, now)
     }
     stats.cross_connections += crossIds.size
 
     const faults = await db.faults.where('pair').equals(id).toArray()
     for (const f of faults) {
-      await db.faults.delete(f.id)
-      await enqueueDelete('faults', f.id, now)
+      await saveDelete('faults', f.id, now)
     }
     stats.faults += faults.length
 
     const equipment = await db.local_equipment.where('connected_pair').equals(id).toArray()
     for (const e of equipment) {
-      await db.local_equipment.update(e.id, { connected_pair: '', updated: now })
-      await enqueueUpdate('local_equipment', e.id, { connected_pair: '' }, now)
+      await saveUpdate('local_equipment', e.id, { connected_pair: '' }, now)
     }
     stats.equipment_unlinked += equipment.length
   }
@@ -209,26 +209,22 @@ async function cascadeNode(
   if (collection === 'objects') {
     const equipment = await db.local_equipment.where('object').equals(id).toArray()
     for (const e of equipment) {
-      await db.local_equipment.delete(e.id)
-      await enqueueDelete('local_equipment', e.id, now)
+      await saveDelete('local_equipment', e.id, now)
     }
     stats.local_equipment += equipment.length
 
     const cablesFrom = await db.cables.where('from_object').equals(id).toArray()
     for (const c of cablesFrom) {
-      await db.cables.update(c.id, { from_object: '', updated: now })
-      await enqueueUpdate('cables', c.id, { from_object: '' }, now)
+      await saveUpdate('cables', c.id, { from_object: '' }, now)
     }
     const cablesTo = (await db.cables.where('to_object').equals(id).toArray())
       .filter((c) => c.from_object !== id)
     for (const c of cablesTo) {
-      await db.cables.update(c.id, { to_object: '', updated: now })
-      await enqueueUpdate('cables', c.id, { to_object: '' }, now)
+      await saveUpdate('cables', c.id, { to_object: '' }, now)
     }
     stats.cables_unlinked += cablesFrom.length + cablesTo.length
   }
 
   // 3) Сам узел — последним.
-  await db.table(collection).delete(id)
-  await enqueueDelete(collection, id, now)
+  await saveDelete(collection, id, now)
 }

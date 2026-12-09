@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { countUnsynced } from '@/utils/outbox'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { syncAll } from '@/sync/engine'
-import { db, type OutboxItem } from '@/db'
+import { db } from '@/db'
 import { useAuth } from '@/composables/useAuth'
 import { countCascade, countCascadeMany, cascadeDelete, cascadeConfirmText } from '@/utils/cascade'
 
@@ -62,7 +63,7 @@ function toggleSelectAll() {
 }
 
 async function refreshPending() {
-  pendingCount.value = await db.outbox.where('status').equals('pending').count()
+  pendingCount.value = await countUnsynced()
 }
 
 async function loadPairs() {
@@ -122,7 +123,7 @@ async function sync() {
   syncStatus.value = 'Синхронизация…'
   try {
     const r = await syncAll()
-    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}`
+    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}${r.conflicted ? `, конфликтов: ${r.conflicted}` : ''}`
     await loadPairs()
     await refreshPending()
   } catch (e: any) {

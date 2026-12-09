@@ -1,54 +1,162 @@
-import { db, type OutboxItem } from '@/db'
+import { db, type OutboxItem, type OutboxOperation } from '@/db'
+import { generatePbId } from '@/utils/id'
 
-export async function enqueueDelete(collection: string, id: string, now = new Date().toISOString()) {
-  const pendingOps = await db.outbox
-    .where('status')
-    .equals('pending')
-    .and((item) => item.collection === collection && item.recordId === id)
-    .toArray()
+const LOCAL_ONLY_FIELDS = new Set(['_serverUpdated'])
 
-  // Удаляем все pending-операции по этой записи (create/update/delete)
-  for (const op of pendingOps) {
-    if (op.id) await db.outbox.delete(op.id)
-  }
-
-  // Всегда ставим DELETE. Если записи на сервере нет — 404 будет проигнорирован.
-  await db.outbox.add({
-    collection,
-    recordId: id,
-    operation: 'delete',
-    payload: { id },
-    clientUpdatedAt: now,
-    status: 'pending',
-  } as OutboxItem)
+export function serverPayload<T extends Record<string, any>>(payload: T): Record<string, any> {
+  return Object.fromEntries(Object.entries(payload).filter(([key]) => !LOCAL_ONLY_FIELDS.has(key)))
 }
 
-/**
- * Ставит в очередь update-операцию (например, отвязку связи при каскадном удалении).
- * Если запись уже помечена к удалению — update не нужен, пропускаем.
- */
-export async function enqueueUpdate(
+async function getDeviceId(): Promise<string> {
+  const saved = await db.meta.get('device_id')
+  if (saved?.value) return String(saved.value)
+  const value = generatePbId()
+  await db.meta.put({ key: 'device_id', value })
+  return value
+}
+
+async function pendingFor(collection: string, recordId: string): Promise<OutboxItem[]> {
+  return db.outbox.where('[collection+recordId+status]').equals([collection, recordId, 'pending']).toArray()
+}
+
+async function assertNoUnresolvedOperation(collection: string, recordId: string) {
+  const unresolved = await db.outbox.where('collection').equals(collection).and((item) =>
+    item.recordId === recordId && (item.status === 'conflicted' || item.status === 'failed')
+  ).first()
+  if (unresolved) {
+    throw new Error(`Для ${collection}/${recordId} есть неразрешённая операция (${unresolved.status}). Сначала разберите конфликт синхронизации.`)
+  }
+}
+
+async function addOperation(
+  collection: string,
+  recordId: string,
+  operation: OutboxOperation,
+  payload: Record<string, any>,
+  now: string,
+  baseUpdated?: string
+) {
+  const deviceId = await getDeviceId()
+  await db.outbox.add({
+    opId: generatePbId(),
+    deviceId,
+    collection,
+    recordId,
+    operation,
+    payload: serverPayload(payload),
+    clientUpdatedAt: now,
+    createdAt: now,
+    baseUpdated,
+    attempts: 0,
+    status: 'pending',
+  })
+}
+
+/** Coalesce queued writes for the same record while preserving the original server version. */
+async function queueUpdate(
+  collection: string,
+  recordId: string,
+  patch: Record<string, any>,
+  now: string,
+  baseUpdated?: string
+) {
+  await assertNoUnresolvedOperation(collection, recordId)
+  const pending = await pendingFor(collection, recordId)
+  const create = pending.find((item) => item.operation === 'create')
+  if (create?.id) {
+    await db.outbox.update(create.id, {
+      payload: { ...create.payload, ...serverPayload(patch) },
+      clientUpdatedAt: now,
+      attempts: 0,
+      lastError: '',
+    })
+    return
+  }
+  if (pending.some((item) => item.operation === 'delete')) {
+    throw new Error(`Запись ${collection}/${recordId} уже поставлена в очередь на удаление.`)
+  }
+
+  const update = pending.find((item) => item.operation === 'update')
+  if (update?.id) {
+    await db.outbox.update(update.id, {
+      payload: { ...update.payload, ...serverPayload(patch) },
+      clientUpdatedAt: now,
+      attempts: 0,
+      lastError: '',
+    })
+    return
+  }
+  await addOperation(collection, recordId, 'update', patch, now, baseUpdated)
+}
+
+async function queueDelete(collection: string, recordId: string, now: string, baseUpdated?: string) {
+  await assertNoUnresolvedOperation(collection, recordId)
+  const pending = await pendingFor(collection, recordId)
+  // A local create that has never reached the server can be cancelled completely.
+  if (pending.some((item) => item.operation === 'create')) {
+    await db.outbox.where('[collection+recordId+status]').equals([collection, recordId, 'pending']).delete()
+    return
+  }
+  await db.outbox.where('[collection+recordId+status]').equals([collection, recordId, 'pending']).delete()
+  await addOperation(collection, recordId, 'delete', { id: recordId }, now, baseUpdated)
+}
+
+export async function saveCreate(
+  collection: string,
+  record: Record<string, any>,
+  payload: Record<string, any>,
+  now = new Date().toISOString()
+) {
+  const table = db.table(collection)
+  await db.transaction('rw', table, db.outbox, db.meta, async () => {
+    await table.put(record)
+    await addOperation(collection, record.id, 'create', payload, now)
+  })
+}
+
+export async function saveBatchCreates(
+  entries: Array<{ collection: string; record: Record<string, any>; payload: Record<string, any> }>,
+  now = new Date().toISOString()
+) {
+  const tables = [...new Set(entries.map((entry) => db.table(entry.collection)))]
+  await db.transaction('rw', [...tables, db.outbox, db.meta], async () => {
+    for (const entry of entries) {
+      await db.table(entry.collection).put(entry.record)
+      await addOperation(entry.collection, entry.record.id, 'create', entry.payload, now)
+    }
+  })
+}
+
+export async function saveUpdate(
   collection: string,
   id: string,
   patch: Record<string, any>,
   now = new Date().toISOString()
 ) {
-  const hasPendingDelete = await db.outbox
-    .where('status')
-    .equals('pending')
-    .and(
-      (item) =>
-        item.collection === collection && item.recordId === id && item.operation === 'delete'
-    )
-    .count()
-  if (hasPendingDelete) return
+  const table = db.table(collection)
+  await db.transaction('rw', table, db.outbox, db.meta, async () => {
+    const current = await table.get(id)
+    if (!current) throw new Error(`Запись ${collection}/${id} не найдена локально`)
+    const baseUpdated = current._serverUpdated || current.updated || undefined
+    await table.update(id, { ...patch, updated: now })
+    await queueUpdate(collection, id, patch, now, baseUpdated)
+  })
+}
 
-  await db.outbox.add({
-    collection,
-    recordId: id,
-    operation: 'update',
-    payload: { ...patch },
-    clientUpdatedAt: now,
-    status: 'pending',
-  } as OutboxItem)
+export async function saveDelete(
+  collection: string,
+  id: string,
+  now = new Date().toISOString()
+) {
+  const table = db.table(collection)
+  await db.transaction('rw', table, db.outbox, db.meta, async () => {
+    const current = await table.get(id)
+    const baseUpdated = current?._serverUpdated || current?.updated || undefined
+    await table.delete(id)
+    await queueDelete(collection, id, now, baseUpdated)
+  })
+}
+
+export async function countUnsynced(): Promise<number> {
+  return db.outbox.where('status').anyOf('pending', 'processing', 'conflicted', 'failed').count()
 }
