@@ -1,5 +1,6 @@
-import { db, type OutboxItem, type OutboxOperation } from '@/db'
+import { db, type OutboxItem, type OutboxOperation, type ChangeLogEntry, type ChangeLogOp } from '@/db'
 import { generatePbId } from '@/utils/id'
+import { pb } from '@/api/pocketbase'
 
 const LOCAL_ONLY_FIELDS = new Set(['_serverUpdated'])
 
@@ -13,6 +14,42 @@ async function getDeviceId(): Promise<string> {
   const value = generatePbId()
   await db.meta.put({ key: 'device_id', value })
   return value
+}
+
+async function getCurrentUserId(): Promise<string> {
+  // 1) authStore — актуально на момент вызова (переживает перелогин)
+  const fromAuth = pb.authStore.model?.id
+  if (fromAuth) return String(fromAuth)
+
+  // 2) fallback — из meta
+  const saved = await db.meta.get('user_id')
+  return saved?.value ? String(saved.value) : ''
+}
+
+async function writeChangeLog(
+  entity: string,
+  entity_id: string,
+  op: ChangeLogOp,
+  before: Record<string, any> | null,
+  after: Record<string, any> | null,
+  now: string,
+  comment?: string
+) {
+  const [userId, deviceId] = await Promise.all([getCurrentUserId(), getDeviceId()])
+  const entry: ChangeLogEntry = {
+    id: generatePbId(),
+    entity,
+    entity_id,
+    op,
+    before,
+    after,
+    user_id: userId,
+    device_id: deviceId,
+    ...(comment ? { comment } : {}),
+  }
+  // created храним локально, но в PB не шлём — PB поставит сам по правилу проекта.
+  await db.changeLog.put({ ...entry, created: now })
+  await addOperation('change_log', entry.id, 'create', entry, now)
 }
 
 async function pendingFor(collection: string, recordId: string): Promise<OutboxItem[]> {
@@ -108,9 +145,10 @@ export async function saveCreate(
   now = new Date().toISOString()
 ) {
   const table = db.table(collection)
-  await db.transaction('rw', table, db.outbox, db.meta, async () => {
+  await db.transaction('rw', table, db.outbox, db.meta, db.changeLog, async () => {
     await table.put(record)
     await addOperation(collection, record.id, 'create', payload, now)
+    await writeChangeLog(collection, record.id, 'create', null, record, now)
   })
 }
 
@@ -119,10 +157,11 @@ export async function saveBatchCreates(
   now = new Date().toISOString()
 ) {
   const tables = [...new Set(entries.map((entry) => db.table(entry.collection)))]
-  await db.transaction('rw', [...tables, db.outbox, db.meta], async () => {
+  await db.transaction('rw', [...tables, db.outbox, db.meta, db.changeLog], async () => {
     for (const entry of entries) {
       await db.table(entry.collection).put(entry.record)
       await addOperation(entry.collection, entry.record.id, 'create', entry.payload, now)
+      await writeChangeLog(entry.collection, entry.record.id, 'create', null, entry.record, now)
     }
   })
 }
@@ -134,12 +173,14 @@ export async function saveUpdate(
   now = new Date().toISOString()
 ) {
   const table = db.table(collection)
-  await db.transaction('rw', table, db.outbox, db.meta, async () => {
+  await db.transaction('rw', table, db.outbox, db.meta, db.changeLog, async () => {
     const current = await table.get(id)
     if (!current) throw new Error(`Запись ${collection}/${id} не найдена локально`)
     const baseUpdated = current._serverUpdated || current.updated || undefined
+    const after = { ...current, ...patch, updated: now }
     await table.update(id, { ...patch, updated: now })
     await queueUpdate(collection, id, patch, now, baseUpdated)
+    await writeChangeLog(collection, id, 'update', current, after, now)
   })
 }
 
@@ -149,11 +190,19 @@ export async function saveDelete(
   now = new Date().toISOString()
 ) {
   const table = db.table(collection)
-  await db.transaction('rw', table, db.outbox, db.meta, async () => {
+  await db.transaction('rw', table, db.outbox, db.meta, db.changeLog, async () => {
     const current = await table.get(id)
     const baseUpdated = current?._serverUpdated || current?.updated || undefined
+    const hadPendingCreate = current
+      ? (await pendingFor(collection, id)).some((item) => item.operation === 'create')
+      : false
     await table.delete(id)
     await queueDelete(collection, id, now, baseUpdated)
+    // Если запись создавалась локально и никогда не уходила на сервер — delete
+    // в аудит не пишем: на сервере её не было.
+    if (current && !hadPendingCreate) {
+      await writeChangeLog(collection, id, 'delete', current, null, now)
+    }
   })
 }
 

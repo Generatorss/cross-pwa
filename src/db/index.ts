@@ -22,6 +22,22 @@ export interface OutboxItem {
   status: OutboxStatus
 }
 
+// === change_log ===
+export type ChangeLogOp = 'create' | 'update' | 'delete'
+
+export interface ChangeLogEntry {
+  id: string
+  entity: string
+  entity_id: string
+  op: ChangeLogOp
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  user_id: string
+  device_id: string
+  comment?: string
+  created?: string
+}
+
 export class CrossDB extends Dexie {
   objects!: Table<any>
   cabinets!: Table<any>
@@ -38,6 +54,7 @@ export class CrossDB extends Dexie {
   lines!: Table<any>
   fault_types!: Table<any>
   faults!: Table<any>
+  changeLog!: Table<ChangeLogEntry, string>
 
   constructor(databaseName = 'CrossDB') {
     super(databaseName)
@@ -74,6 +91,27 @@ export class CrossDB extends Dexie {
         if (item.status === 'processing') item.status = 'pending'
       })
     })
+    // v7 — журнал изменений. Инкрементальная схема: только новая таблица.
+    this.version(7).stores({
+      changeLog: 'id, entity, entity_id, user_id, created, [entity+entity_id]',
+    })
+	// v8 — новая схема cross_connections (по жилам). Старые данные удаляются.
+	this.version(8).stores({
+		cross_connections: 'id, from_pair, wire, to_pair, to_equipment, to_cable, line_name, fault, updated, [from_pair+wire]',
+	}).upgrade(async (tx) => {
+		// Старую схему (from_pair, to_pair, line, updated) не конвертируем — чистим.
+		await tx.table('cross_connections').clear()
+		// Заодно снимаем зависшие операции синка по этой коллекции.
+		await tx.table('outbox').where('collection').equals('cross_connections').delete()
+		})
+	// v9 — cores: привязка жил кабеля к парам плинтов на обоих концах.
+	this.version(9).stores({
+		cores: 'id, cable, core_number, from_pair, to_pair, updated, &[cable+core_number]',
+	}).upgrade(async (tx) => {
+		// Данных нет — чистим на всякий случай и снимаем зависшие операции синка.
+		await tx.table('cores').clear()
+		await tx.table('outbox').where('collection').equals('cores').delete()
+		})
   }
 }
 
@@ -101,7 +139,6 @@ export async function switchUserDatabase(userId: string | null | undefined): Pro
         await legacy.transaction('rw', legacy.meta, async () => {
           const legacyOwner = await legacy.meta.get('owner_id')
           if (!legacyOwner) {
-            // Claim the legacy shared DB atomically; another account cannot import it.
             await legacy.meta.add({ key: 'owner_id', value: userId })
             ownsLegacyData = true
           } else {

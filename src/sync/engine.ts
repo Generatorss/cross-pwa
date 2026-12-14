@@ -9,12 +9,40 @@ export interface SyncResult {
   conflicted: number
 }
 
+function canonicalize(value: any): any {
+  if (Array.isArray(value)) return value.map(canonicalize)
+  if (value && typeof value === 'object') {
+    const sorted: Record<string, any> = {}
+    for (const key of Object.keys(value).sort()) {
+      sorted[key] = canonicalize(value[key])
+    }
+    return sorted
+  }
+  return value
+}
+
+function canonicalJson(value: any): string {
+  return JSON.stringify(canonicalize(value))
+}
+
 function samePayload(record: Record<string, any>, payload: Record<string, any>): boolean {
   return Object.entries(payload).every(([key, value]) => {
     const actual = record[key]
-    if ((actual === '' || actual === null || actual === undefined) && (value === '' || value === null || value === undefined)) return true
-    return JSON.stringify(actual) === JSON.stringify(value)
+    if (
+      (actual === '' || actual === null || actual === undefined) &&
+      (value === '' || value === null || value === undefined)
+    ) return true
+    return canonicalJson(actual) === canonicalJson(value)
   })
+}
+
+/** Имена коллекций PocketBase → имена таблиц Dexie. */
+function dexieTableName(collection: string): string {
+  return collection === 'change_log' ? 'changeLog' : collection
+}
+
+function dexieTable(collection: string) {
+  return db.table(dexieTableName(collection))
 }
 
 async function markAttempt(item: OutboxItem, error: unknown, status: OutboxItem['status'] = 'pending') {
@@ -28,11 +56,12 @@ async function markAttempt(item: OutboxItem, error: unknown, status: OutboxItem[
 }
 
 async function markSynced(item: OutboxItem, serverRecord?: Record<string, any>) {
-  await db.transaction('rw', db.outbox, db.table(item.collection), async () => {
+  const tbl = dexieTable(item.collection)
+  await db.transaction('rw', db.outbox, tbl, async () => {
     if (serverRecord && item.operation !== 'delete') {
-      const local = await db.table(item.collection).get(item.recordId)
+      const local = await tbl.get(item.recordId)
       if (local) {
-        await db.table(item.collection).put({
+        await tbl.put({
           ...local,
           _serverUpdated: serverRecord.updated || local._serverUpdated || null,
         })
@@ -158,10 +187,11 @@ export async function pullChanges(collection: string, checkpointKey: string): Pr
     queuedById.set(item.recordId, group)
   }
 
-  await db.transaction('rw', db.table(collection), db.outbox, db.meta, async () => {
+  const tbl = db.table(collection)
+  await db.transaction('rw', tbl, db.outbox, db.meta, async () => {
     for (const record of serverRecords) {
       const localOperations = queuedById.get(record.id) || []
-      const local = await db.table(collection).get(record.id)
+      const local = await tbl.get(record.id)
       if (localOperations.length) {
         const update = localOperations.find((item) => item.operation === 'update' && item.status === 'pending')
         if (update?.baseUpdated && record.updated !== update.baseUpdated && !samePayload(record, update.payload)) {
@@ -173,18 +203,42 @@ export async function pullChanges(collection: string, checkpointKey: string): Pr
         // Never overwrite local pending/failed/conflicted work with a server snapshot.
         continue
       }
-      await db.table(collection).put({ ...record, _serverUpdated: record.updated || null })
+      await tbl.put({ ...record, _serverUpdated: record.updated || null })
     }
 
-    const localRecords = await db.table(collection).toArray()
+    const localRecords = await tbl.toArray()
     for (const local of localRecords) {
       if (!serverIds.has(local.id) && !queuedById.has(local.id)) {
-        await db.table(collection).delete(local.id)
+        await tbl.delete(local.id)
       }
     }
     await db.meta.put({ key: checkpointKey, value: new Date().toISOString() })
   })
 
+  return serverRecords.length
+}
+
+/**
+ * Журнал изменений — append-only. Обычная полная сверка с удалением
+ * локальных сирот здесь недопустима: запись, которая ещё не уехала на
+ * сервер, не должна пропасть при следующем pull. Только upsert, без delete.
+ */
+export async function pullChangeLog(): Promise<number> {
+  const serverRecords = await pb.collection('change_log').getFullList()
+  const queuedIds = new Set(
+    (await db.outbox.where('collection').equals('change_log').toArray())
+      .map((item) => item.recordId)
+  )
+  await db.transaction('rw', db.changeLog, async () => {
+    for (const record of serverRecords) {
+      // Не трогаем локальные записи, у которых ещё висит операция синхронизации.
+      if (queuedIds.has(record.id)) continue
+      const existing = await db.changeLog.get(record.id)
+      // Append-only: если уже есть — не перезаписываем.
+      if (existing) continue
+      await db.changeLog.put(record as any)
+    }
+  })
   return serverRecords.length
 }
 
@@ -204,37 +258,45 @@ export async function syncAll(): Promise<{ pushed: number; pulled: number; faile
   if (syncRunning) throw new Error('Синхронизация уже выполняется.')
   syncRunning = true
   try {
-  if (pbUrlMissing) {
-    throw new Error('VITE_PB_URL не задан — укажите адрес PocketBase в .env (см. .env.example)')
-  }
-  if (!pb.authStore.isValid) {
-    throw new Error('Требуется авторизация')
-  }
+    if (pbUrlMissing) {
+      throw new Error('VITE_PB_URL не задан — укажите адрес PocketBase в .env (см. .env.example)')
+    }
+    if (!pb.authStore.isValid) {
+      throw new Error('Требуется авторизация')
+    }
 
-  // Recover operations left in processing if the previous page/session was interrupted.
-  await db.outbox.where('status').equals('processing').modify({ status: 'pending' })
-  const pushResult = await pushOutbox()
-  let pulled = 0
-  let pullFailed = 0
-  for (const collection of COLLECTIONS) {
+    // Recover operations left in processing if the previous page/session was interrupted.
+    await db.outbox.where('status').equals('processing').modify({ status: 'pending' })
+    const pushResult = await pushOutbox()
+    let pulled = 0
+    let pullFailed = 0
+    for (const collection of COLLECTIONS) {
+      try {
+        pulled += await pullChanges(collection, `sync_${collection}`)
+      } catch (error) {
+        console.error(`pull failed for ${collection}`, error)
+        pullFailed++
+      }
+    }
+
+    // Журнал изменений — отдельно, append-only, без сверки с удалением.
     try {
-      pulled += await pullChanges(collection, `sync_${collection}`)
+      pulled += await pullChangeLog()
     } catch (error) {
-      console.error(`pull failed for ${collection}`, error)
+      console.error('pull change_log failed', error)
       pullFailed++
     }
-  }
-  return {
-    pushed: pushResult.synced,
-    pulled,
-    failed: pushResult.failed + pullFailed,
-    conflicted: await db.outbox.where('status').equals('conflicted').count(),
-  }
+
+    return {
+      pushed: pushResult.synced,
+      pulled,
+      failed: pushResult.failed + pullFailed,
+      conflicted: await db.outbox.where('status').equals('conflicted').count(),
+    }
   } finally {
     syncRunning = false
   }
 }
-
 
 export async function listSyncIssues(): Promise<OutboxItem[]> {
   const conflicted = await db.outbox.where('status').equals('conflicted').toArray()
@@ -253,7 +315,7 @@ export async function resolveSyncIssue(
 ): Promise<void> {
   const item = await db.outbox.get(outboxId)
   if (!item) throw new Error('Операция синхронизации уже отсутствует.')
-  const table = db.table(item.collection)
+  const table = dexieTable(item.collection)
 
   if (choice === 'retry') {
     await db.outbox.update(outboxId, {
