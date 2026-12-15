@@ -26,6 +26,11 @@ async function getCurrentUserId(): Promise<string> {
   return saved?.value ? String(saved.value) : ''
 }
 
+function getCurrentUserEmail(): string {
+  const email = pb.authStore.model?.email
+  return email ? String(email) : ''
+}
+
 async function writeChangeLog(
   entity: string,
   entity_id: string,
@@ -35,7 +40,11 @@ async function writeChangeLog(
   now: string,
   comment?: string
 ) {
-  const [userId, deviceId] = await Promise.all([getCurrentUserId(), getDeviceId()])
+  const [userId, userEmail, deviceId] = await Promise.all([
+    getCurrentUserId(),
+    getCurrentUserEmail(),
+    getDeviceId(),
+  ])
   const entry: ChangeLogEntry = {
     id: generatePbId(),
     entity,
@@ -44,10 +53,10 @@ async function writeChangeLog(
     before,
     after,
     user_id: userId,
+    user_email: userEmail,     // ← NEW
     device_id: deviceId,
     ...(comment ? { comment } : {}),
   }
-  // created храним локально, но в PB не шлём — PB поставит сам по правилу проекта.
   await db.changeLog.put({ ...entry, created: now })
   await addOperation('change_log', entry.id, 'create', entry, now)
 }

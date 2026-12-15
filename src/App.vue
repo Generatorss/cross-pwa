@@ -77,9 +77,11 @@ function netTitle() {
       <nav>
         <RouterLink to="/">Главная</RouterLink>
         <RouterLink to="/objects">Объекты</RouterLink>
+		<RouterLink to="/cables">Кабельные линии</RouterLink>
         <RouterLink to="/lines">Линии</RouterLink>
         <RouterLink to="/fault-types">Неисправности</RouterLink>
         <RouterLink to="/journal">Журнал</RouterLink>
+		<RouterLink to="/audit">Журнал операций</RouterLink>
         <RouterLink to="/scheme">Схема</RouterLink>
       </nav>
     </aside>
