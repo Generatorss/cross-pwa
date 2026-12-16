@@ -3,6 +3,10 @@ import { db } from '@/db'
 import { buildBoxData, type JournalBoxData, type JournalPairRow } from './journalData'
 import { buildLegendEntries, formatLegendEntries } from './journalLegend'
 
+import { pb } from '@/api/pocketbase'
+import { getActiveTemplate } from '@/utils/templates'
+import { applyTemplateToWorksheet, cloneWorksheet } from './journalTemplate'
+
 function thinBorder(): any {
   return {
     top: { style: 'thin', color: { argb: 'FF808080' } },
@@ -158,7 +162,11 @@ async function addBoxSheet(
   }
 }
 
-export async function downloadCabinetJournal(cabinetId: string, usePicker = false): Promise<void> {
+export async function downloadCabinetJournal(
+  cabinetId: string,
+  usePicker = false,
+  useTemplate = false
+): Promise<void> {
   const cabinet: any = await db.cabinets.get(cabinetId)
   if (!cabinet) throw new Error('Шкаф не найден')
 
@@ -178,13 +186,36 @@ export async function downloadCabinetJournal(cabinetId: string, usePicker = fals
     return String(a.number || '').localeCompare(String(b.number || ''), undefined, { numeric: true })
   })
 
+  const boxDataList: JournalBoxData[] = []
+  for (const box of boxes) {
+    const data = await buildBoxData(box.id)
+    if (data) boxDataList.push(data)
+  }
+  if (!boxDataList.length) throw new Error('Нет данных для генерации')
+
+  const fileName = `Журнал_${cabinet.name || cabinet.id}.xlsx`
+
+  // === По шаблону ===
+  if (useTemplate) {
+    const tplBuf = await loadActiveTemplateBuffer()
+    if (tplBuf) {
+      const wb = await buildFromTemplate(tplBuf, boxDataList)
+      if (wb.worksheets.length > 0) {
+        await saveWorkbook(wb, fileName, usePicker)
+        return
+      }
+      console.warn('Шаблон не дал листов — fallback на встроенный')
+    } else {
+      console.warn('Активный шаблон не найден — используется встроенный')
+    }
+  }
+
+  // === Встроенный ===
   const wb = new ExcelJS.Workbook()
   wb.creator = 'Кроссовые журналы'
   wb.created = new Date()
 
-  for (const box of boxes) {
-    const data = await buildBoxData(box.id)
-    if (!data) continue
+  for (const data of boxDataList) {
     const pages = Math.max(1, Math.ceil(data.pairCount / 100))
     for (let pageIdx = 0; pageIdx < pages; pageIdx++) {
       const startNum = pageIdx * 100
@@ -197,9 +228,62 @@ export async function downloadCabinetJournal(cabinetId: string, usePicker = fals
   }
 
   if (wb.worksheets.length === 0) throw new Error('Нет данных для генерации')
+  await saveWorkbook(wb, fileName, usePicker)
+}
 
-    const buffer = await wb.xlsx.writeBuffer()
-  const fileName = `Журнал_${cabinet.name || cabinet.id}.xlsx`
+async function loadActiveTemplateBuffer(): Promise<ArrayBuffer | null> {
+  try {
+    const tpl = await getActiveTemplate('journal_page')
+    if (!tpl) return null
+    const url = pb.files.getUrl(tpl as any, tpl.file)
+    const res = await fetch(url)
+    if (!res.ok) return null
+    return await res.arrayBuffer()
+  } catch (e) {
+    console.error('Не удалось загрузить активный шаблон:', e)
+    return null
+  }
+}
+
+async function buildFromTemplate(
+  templateBuffer: ArrayBuffer,
+  boxDataList: JournalBoxData[]
+): Promise<ExcelJS.Workbook> {
+  const wb = new ExcelJS.Workbook()
+  wb.creator = 'Кроссовые журналы'
+  wb.created = new Date()
+
+  for (const data of boxDataList) {
+    const tplWb = new ExcelJS.Workbook()
+    await tplWb.xlsx.load(templateBuffer)
+    const tplWs = tplWb.worksheets[0]
+    if (!tplWs) continue
+
+    const ws = cloneWorksheet(wb, tplWs, `Бокс ${data.boxLabel}`)
+
+    const rangeEnd = String(data.pairCount - 1).padStart(2, '0')
+    const headerText = `${data.object?.name || '?'}, ${data.cabinet?.name || '?'}, Бокс № ${data.boxLabel} (00-${rangeEnd}):`
+
+    let legendText = ''
+    try {
+      const entries = await buildLegendEntries(data.box.id)
+      legendText = formatLegendEntries(entries)
+    } catch (e) {
+      console.error('legend error', e)
+    }
+
+    try {
+      applyTemplateToWorksheet(ws, data, headerText, legendText)
+    } catch (e) {
+      console.error('applyTemplateToWorksheet failed:', e)
+    }
+  }
+
+  return wb
+}
+
+async function saveWorkbook(wb: ExcelJS.Workbook, fileName: string, usePicker: boolean): Promise<void> {
+  const buffer = await wb.xlsx.writeBuffer()
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })
@@ -213,9 +297,7 @@ export async function downloadCabinetJournal(cabinetId: string, usePicker = fals
           types: [
             {
               description: 'Excel',
-              accept: {
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
-              },
+              accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] },
             },
           ],
         })

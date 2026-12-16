@@ -3,6 +3,9 @@ import { ref, onMounted, watch } from 'vue'
 import { db } from '@/db'
 import { downloadCabinetJournal } from '@/utils/journalXlsx'
 import { downloadCabinetJournalPdf } from '@/utils/journalPdf'
+import { useRouter } from 'vue-router'
+const router = useRouter()
+const useTemplate = ref(false)
 
 interface BoxWithRack {
   box: any
@@ -81,7 +84,7 @@ async function generate() {
   if (!boxesWithRack.value.length) { alert('В выбранном шкафу нет боксов.'); return }
   generating.value = true
   try {
-    await downloadCabinetJournal(selectedCabinet.value, useSavePicker.value)
+    await downloadCabinetJournal(selectedCabinet.value, useSavePicker.value, useTemplate.value)
   } catch (e: any) {
     alert(`Ошибка генерации Excel: ${e?.message || e}`)
     console.error(e)
@@ -143,6 +146,18 @@ async function generatePdf() {
 			Выбирать папку при сохранении (диалог «Сохранить как»)
 	  </label>
 	  
+	  <label class="picker-option">
+		<input type="checkbox" v-model="useTemplate" :disabled="generating || generatingPdf" />
+			Применить шаблон пользователя
+		</label>
+		<button
+			type="button"
+			class="template-edit-btn"
+			@click="router.push('/settings/templates')"
+			>
+				Редактировать шаблон
+		</button>
+	  
 	  <div class="actions-row">
         <button
           class="generate-btn"
@@ -193,4 +208,17 @@ async function generatePdf() {
 .generate-btn:hover:not(:disabled) { background: #1d4ed8; }
 .generate-pdf { background: #b91c1c; }
 .generate-pdf:hover:not(:disabled) { background: #991b1b; }
+
+.template-edit-btn {
+  padding: 0.3rem 0.7rem;
+  background: #fff;
+  color: #1e40af;
+  border: 1px solid #1e40af;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  align-self: flex-start;
+}
+.template-edit-btn:hover { background: #eff6ff; }
+
 </style>

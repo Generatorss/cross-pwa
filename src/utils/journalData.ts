@@ -1,9 +1,13 @@
 import { db } from '@/db'
 
 export interface JournalPairRow {
-  pairNumber: number   // 0-99 сквозной по боксу
-  name: string         // «Название линии» / «Неисправность» (может быть 2 строки с префиксом А-/Б-)
-  address: string      // адрес (может быть 2 строки с суффиксом А/Б)
+  pairNumber: number
+  name: string
+  nameA: string      // ← NEW
+  nameB: string      // ← NEW
+  address: string
+  addressA: string   // ← NEW
+  addressB: string   // ← NEW
 }
 
 export interface JournalBoxData {
@@ -155,10 +159,14 @@ export async function buildBoxData(boxId: string): Promise<JournalBoxData | null
     const addrA = await ccAddress(ccPair.A, cache)
     const addrB = await ccAddress(ccPair.B, cache)
     rows.push({
-      pairNumber: n,
-      name: composeName(nameA, nameB),
-      address: composeAddress(addrA, addrB),
-    })
+		pairNumber: n,
+		name: composeName(nameA, nameB),
+		nameA: nameA,
+		nameB: nameB,
+		address: composeAddress(addrA, addrB),
+		addressA: addrA,
+		addressB: addrB,
+	})
   }
 
   return {

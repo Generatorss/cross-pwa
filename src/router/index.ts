@@ -25,6 +25,8 @@ const router = createRouter({
     { path: '/lines', name: 'lines', component: () => import('@/views/LinesView.vue') },
     { path: '/fault-types', name: 'fault-types', component: () => import('@/views/FaultTypesView.vue') },
     
+	{ path: '/settings', redirect: '/settings/templates' },
+	{ path: '/settings/templates', name: 'settings-templates', component: () => import('@/views/TemplatesView.vue') },
   ],
 })
 

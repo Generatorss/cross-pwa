@@ -23,7 +23,7 @@ export function compressRanges(nums: number[]): string {
     else { parts.push(fmtRange(start, end)); start = end = sorted[i] }
   }
   parts.push(fmtRange(start, end))
-  return parts.join(',')
+  return parts.join(', ')
 }
 
 function fmtRange(start: number, end: number): string {

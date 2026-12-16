@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '@/db'
 import { useAuth } from '@/composables/useAuth'
@@ -16,62 +16,87 @@ const plintNumber = ref('')
 const lineName = ref('')
 const cableConnected = ref(false)
 
-// ---- кроссовые соединения ----
+// ---- cross connections ----
 const cross = useCross(pairId)
 const rowLabels = ref<Record<string, string>>({})
+const rowLineLabels = ref<Record<string, string>>({})
 
 const sortedRows = computed(() =>
   [...cross.connections.value].sort((a, b) => (a.created || '').localeCompare(b.created || ''))
 )
 
-async function resolveRows() {
-  const map: Record<string, string> = {}
-  for (const c of cross.connections.value) {
-    if (c.to_foreign_cable_name && !c.to_pair) {
-      map[c.id] = `Внешний кабель «${c.to_foreign_cable_name}»`
-    } else {
-      const otherPairId = c.from_pair === pairId ? c.to_pair : c.from_pair
-      const otherCtx = otherPairId ? await resolvePairContext(otherPairId) : null
-      map[c.id] = ctxLabel(otherCtx)
-    }
-  }
-  rowLabels.value = map
-}
-
-// ---- форма создания ----
-const showForm = ref(false)
-const form = ref({
-  connectionType: '',
-  fromWire: 'A' as 'A' | 'B',
-  mode: 'pair' as 'pair' | 'foreign',
-  foreignName: '',
-  description: '',
-  lineId: '',
-  toWire: 'A' as 'A' | 'B',
-  tObjectId: '',
-  tCabinetId: '',
-  tRackId: '',
-  tBoxId: '',
-  tPlintId: '',
-  tPairId: '',
-})
-
-const connTypes = ['кросс', 'прямое', 'резерв', 'параллель']
+// списки для резолва
 const lines = ref<any[]>([])
+const faultTypes = ref<any[]>([])
+const cables = ref<any[]>([])
 const objectsAll = ref<any[]>([])
 const cabinetsAll = ref<any[]>([])
 const racksAll = ref<any[]>([])
 const boxesAll = ref<any[]>([])
 
+async function resolveRows() {
+  const map: Record<string, string> = {}
+  const lineMap: Record<string, string> = {}
+
+  for (const c of cross.connections.value) {
+    // Направление и контрагент
+    if (c.from_pair === pairId) {
+      if (c.to_pair) {
+        const otherCtx = await resolvePairContext(c.to_pair)
+        map[c.id] = `→ ${ctxLabel(otherCtx)}`
+      } else if (c.to_cable) {
+        const cable = cables.value.find(x => x.id === c.to_cable)
+        map[c.id] = `→ Кабель «${cable?.name || c.to_cable}»`
+      } else if (c.to_equipment) {
+        const eq = await db.local_equipment.get(c.to_equipment)
+        map[c.id] = `→ Оборудование «${(eq as any)?.name || c.to_equipment}»`
+      } else {
+        map[c.id] = '→ ?'
+      }
+    } else if (c.to_pair === pairId) {
+      const otherCtx = await resolvePairContext(c.from_pair)
+      map[c.id] = `← ${ctxLabel(otherCtx)} (жила ${c.wire})`
+    } else {
+      map[c.id] = '?'
+    }
+
+    // Линия / неисправность
+    if (c.fault) {
+      const ft = faultTypes.value.find(x => x.id === c.fault)
+      lineMap[c.id] = ft ? `Неисправность: ${ft.name}` : c.fault
+    } else if (c.line_name) {
+      const l = lines.value.find(x => x.id === c.line_name)
+      lineMap[c.id] = l ? l.name : c.line_name
+    } else {
+      lineMap[c.id] = '—'
+    }
+  }
+  rowLabels.value = map
+  rowLineLabels.value = lineMap
+}
+
+// ---- форма ----
+const showForm = ref(false)
+const form = ref({
+  wire: 'both' as 'A' | 'B' | 'both',
+  mode: 'pair' as 'pair' | 'cable',
+  tObjectId: '', tCabinetId: '', tRackId: '', tBoxId: '', tPlintId: '', tPairId: '',
+  toCableId: '',
+  lineId: '',
+  faultId: '',
+  note: '',
+})
+
 const cabinetsList = computed(() =>
-  cabinetsAll.value.filter((c) => c.object === form.value.tObjectId).sort((a, b) => a.name.localeCompare(b.name))
+  cabinetsAll.value.filter(c => c.object === form.value.tObjectId).sort((a, b) => a.name.localeCompare(b.name))
 )
 const racksList = computed(() =>
-  racksAll.value.filter((r) => r.cabinet === form.value.tCabinetId).sort((a, b) => a.name.localeCompare(b.name))
+  racksAll.value.filter(r => r.cabinet === form.value.tCabinetId).sort((a, b) => a.name.localeCompare(b.name))
 )
 const boxesList = computed(() =>
-  boxesAll.value.filter((b) => b.rack === form.value.tRackId).sort((a, b) => String(a.number).localeCompare(String(b.number)))
+  boxesAll.value.filter(b => b.rack === form.value.tRackId).sort((a, b) => String(a.number).localeCompare(String(b.number)))
 )
+
 const plintsItems = ref<any[]>([])
 const pairsItems = ref<any[]>([])
 
@@ -90,33 +115,29 @@ async function reloadPairs() {
 
 const targetLabel = computed(() => {
   if (form.value.mode !== 'pair' || !form.value.tPairId) return ''
-  const pairRow = pairsItems.value.find((p) => p.id === form.value.tPairId)
-  const plintRow = plintsItems.value.find((p) => p.id === form.value.tPlintId)
-  const boxRow = boxesList.value.find((b) => b.id === form.value.tBoxId)
-  const rackRow = racksList.value.find((r) => r.id === form.value.tRackId)
-  const cabinetRow = cabinetsList.value.find((c) => c.id === form.value.tCabinetId)
-  const objRow = objectsAll.value.find((o) => o.id === form.value.tObjectId)
+  const pairRow = pairsItems.value.find(p => p.id === form.value.tPairId)
+  const plintRow = plintsItems.value.find(p => p.id === form.value.tPlintId)
+  const boxRow = boxesList.value.find(b => b.id === form.value.tBoxId)
+  const rackRow = racksList.value.find(r => r.id === form.value.tRackId)
+  const cabinetRow = cabinetsList.value.find(c => c.id === form.value.tCabinetId)
+  const objRow = objectsAll.value.find(o => o.id === form.value.tObjectId)
   return [
-    objRow?.name,
-    cabinetRow?.name,
-    rackRow?.name,
+    objRow?.name, cabinetRow?.name, rackRow?.name,
     boxRow ? `Бокс ${boxRow.number}` : '',
     plintRow ? `Плинт ${plintRow.number}` : '',
     pairRow ? `Пара ${pairRow.pair_number}` : '',
   ].filter(Boolean).join(' / ')
 })
 
+// XOR: линия или неисправность
+watch(() => form.value.lineId, (v) => { if (v) form.value.faultId = '' })
+watch(() => form.value.faultId, (v) => { if (v) form.value.lineId = '' })
+
 function resetCascade(level: 'object' | 'cabinet' | 'rack' | 'box' | 'plint') {
-  if (level === 'object') {
-    form.value.tCabinetId = ''
-  }
-  if (level === 'object' || level === 'cabinet') {
-    form.value.tRackId = ''
-  }
-  if (level === 'object' || level === 'cabinet' || level === 'rack') {
-    form.value.tBoxId = ''
-  }
-  if (level === 'object' || level === 'cabinet' || level === 'rack' || level === 'box') {
+  if (level === 'object') form.value.tCabinetId = ''
+  if (['object', 'cabinet'].includes(level)) form.value.tRackId = ''
+  if (['object', 'cabinet', 'rack'].includes(level)) form.value.tBoxId = ''
+  if (['object', 'cabinet', 'rack', 'box'].includes(level)) {
     form.value.tPlintId = ''
     plintsItems.value = []
   }
@@ -128,19 +149,10 @@ function resetCascade(level: 'object' | 'cabinet' | 'rack' | 'box' | 'plint') {
 
 function resetForm() {
   form.value = {
-    connectionType: '',
-    fromWire: 'A',
-    mode: 'pair',
-    foreignName: '',
-    description: '',
-    lineId: pair.value?.line || '',
-    toWire: 'A',
-    tObjectId: '',
-    tCabinetId: '',
-    tRackId: '',
-    tBoxId: '',
-    tPlintId: '',
-    tPairId: '',
+    wire: 'both', mode: 'pair',
+    tObjectId: '', tCabinetId: '', tRackId: '', tBoxId: '', tPlintId: '', tPairId: '',
+    toCableId: '',
+    lineId: '', faultId: '', note: '',
   }
   plintsItems.value = []
   pairsItems.value = []
@@ -149,68 +161,59 @@ function resetForm() {
 
 async function save() {
   const f = form.value
-  if (!f.connectionType.trim()) {
-    alert('Укажите тип соединения.')
+
+  if (f.mode === 'pair') {
+    if (!f.tPairId) { alert('Выберите пару для соединения (заполните каскад до конца).'); return }
+    if (f.tPairId === pairId) { alert('Нельзя соединить пару с самой собой.'); return }
+
+    const wiresToCheck: ('A' | 'B')[] = f.wire === 'both' ? ['A', 'B'] : [f.wire]
+    for (const w of wiresToCheck) {
+      const dup = cross.connections.value.find((c: any) =>
+        c.from_pair === pairId && c.to_pair === f.tPairId && c.wire === w
+      )
+      if (dup) {
+        alert(`Соединение жилы ${w} с этой парой уже существует.`)
+        return
+      }
+    }
+  }
+  if (f.mode === 'cable' && !f.toCableId) {
+    alert('Выберите кабельную линию.')
     return
   }
-  if (f.mode === 'pair') {
-    if (!f.tPairId) {
-      alert('Выберите пару для соединения (заполните каскад до конца).')
-      return
-    }
-    if (f.tPairId === pairId) {
-      alert('Нельзя соединить пару с самой собой.')
-      return
-    }
-    const dup = cross.connections.value.find((c: any) =>
-      (c.from_pair === pairId && c.to_pair === f.tPairId &&
-        (c.from_wire || null) === (f.fromWire || null) && (c.to_wire || null) === (f.toWire || null)) ||
-      (c.to_pair === pairId && c.from_pair === f.tPairId &&
-        (c.to_wire || null) === (f.fromWire || null) && (c.from_wire || null) === (f.toWire || null))
-    )
-    if (dup) {
-      alert('Такое соединение уже существует.')
-      return
-    }
-    await cross.create({
-      from_pair: pairId,
-      from_wire: f.fromWire,
-      to_pair: f.tPairId,
-      to_wire: f.toWire,
-      connection_type: f.connectionType.trim(),
-      description: f.description.trim(),
-      line: f.lineId || null,
-    })
-  } else {
-    if (!f.foreignName.trim()) {
-      alert('Укажите название внешнего кабеля.')
-      return
-    }
-    await cross.create({
-      from_pair: pairId,
-      from_wire: f.fromWire,
-      to_foreign_cable_name: f.foreignName.trim(),
-      connection_type: f.connectionType.trim(),
-      description: f.description.trim(),
-      line: f.lineId || null,
-    })
+  if (f.lineId && f.faultId) {
+    alert('Укажите либо линию, либо неисправность — не оба сразу.')
+    return
   }
+
+  const baseData = {
+    from_pair: pairId,
+    to_pair: f.mode === 'pair' ? f.tPairId : '',
+    to_cable: f.mode === 'cable' ? f.toCableId : '',
+    to_equipment: '',
+    line_name: f.lineId || '',
+    fault: f.faultId || '',
+    note: f.note.trim(),
+  }
+
+  if (f.wire === 'both') {
+    await cross.createBoth(baseData)
+  } else {
+    await cross.create({ ...baseData, wire: f.wire })
+  }
+
   await resolveRows()
   resetForm()
 }
 
 async function removeConnection(c: any) {
-  if (!isAdmin.value) {
-    alert('Удаление доступно только администратору.')
-    return
-  }
+  if (!isAdmin.value) { alert('Удаление доступно только администратору.'); return }
   const label = rowLabels.value[c.id] || c.id
-  if (!confirm(`Удалить соединение с «${label}»?`)) return
+  if (!confirm(`Удалить соединение «${label}»?`)) return
   await cross.remove(c.id)
   await resolveRows()
 }
 
-// ---- загрузка ----
 onMounted(async () => {
   const p = await db.pairs.get(pairId)
   if (!p) return
@@ -224,8 +227,10 @@ onMounted(async () => {
   ctx.value = await resolvePairContext(pairId)
   plintNumber.value = ctx.value?.plint?.number || ''
 
-  lines.value = (await db.lines.toArray()).sort((a: any, b: any) => a.name.localeCompare(b.name))
-  objectsAll.value = (await db.objects.toArray()).sort((a: any, b: any) => a.name.localeCompare(b.name))
+  lines.value = (await db.lines.toArray()).sort((a: any, b: any) => (a.name || '').localeCompare(b.name || ''))
+  faultTypes.value = (await db.fault_types.toArray()).sort((a: any, b: any) => (a.name || '').localeCompare(b.name || ''))
+  cables.value = (await db.cables.toArray()).sort((a: any, b: any) => (a.name || '').localeCompare(b.name || ''))
+  objectsAll.value = (await db.objects.toArray()).sort((a: any, b: any) => (a.name || '').localeCompare(b.name || ''))
   cabinetsAll.value = await db.cabinets.toArray()
   racksAll.value = await db.racks.toArray()
   boxesAll.value = await db.boxes.toArray()
@@ -268,28 +273,26 @@ onMounted(async () => {
     <div class="cross-block">
       <h3>Кроссовые соединения</h3>
       <p class="hint">
-        Пара может быть соединена с другой парой (сторона Б) или с внешним кабелем,
-        которого нет в системе. Провода пары обозначены A и B.
+        Каждая жила пары (A и B) хранится отдельной записью. Жила может идти
+        на другую пару (кросс), на кабельную линию или на оборудование.
       </p>
 
       <table v-if="sortedRows.length">
         <thead>
           <tr>
+            <th>Жила</th>
             <th>Соединена с</th>
-            <th title="Провод стороны-источника → провод стороны-приёмника">Провода</th>
-            <th>Тип</th>
-            <th>Линия</th>
-            <th>Описание</th>
+            <th>Линия / Неисправность</th>
+            <th>Примечание</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="c in sortedRows" :key="c.id">
+            <td class="wires">{{ c.wire }}</td>
             <td>{{ rowLabels[c.id] || '…' }}</td>
-            <td class="wires">{{ c.from_wire || '—' }} → {{ c.to_pair ? (c.to_wire || '—') : '—' }}</td>
-            <td>{{ c.connection_type }}</td>
-            <td>{{ (lines.find((l) => l.id === c.line) || {}).name || '—' }}</td>
-            <td>{{ c.description || '—' }}</td>
+            <td>{{ rowLineLabels[c.id] || '—' }}</td>
+            <td>{{ c.note || '—' }}</td>
             <td class="row-actions">
               <button
                 v-if="isAdmin"
@@ -310,21 +313,25 @@ onMounted(async () => {
 
         <div class="form-row">
           <label>
-            Тип соединения *
-            <input v-model="form.connectionType" list="conn-types" placeholder="кросс / прямое / резерв" required />
-          </label>
-          <label>
-            Провод этой пары
-            <select v-model="form.fromWire">
-              <option value="A">A</option>
-              <option value="B">B</option>
+            Жила этой пары *
+            <select v-model="form.wire">
+              <option value="both">Обе (A и B)</option>
+              <option value="A">Только A</option>
+              <option value="B">Только B</option>
             </select>
           </label>
           <label>
-            Линия
+            Линия (если исправна)
             <select v-model="form.lineId">
               <option value="">— не указана —</option>
               <option v-for="l in lines" :key="l.id" :value="l.id">{{ l.name }}</option>
+            </select>
+          </label>
+          <label>
+            Неисправность (если неисправна)
+            <select v-model="form.faultId">
+              <option value="">— нет —</option>
+              <option v-for="f in faultTypes" :key="f.id" :value="f.id">{{ f.name }}</option>
             </select>
           </label>
         </div>
@@ -332,11 +339,11 @@ onMounted(async () => {
         <div class="mode-row">
           <label class="radio">
             <input v-model="form.mode" type="radio" value="pair" @change="resetCascade('object')" />
-            С другой парой
+            На другую пару (кросс)
           </label>
           <label class="radio">
-            <input v-model="form.mode" type="radio" value="foreign" />
-            С внешним кабелем
+            <input v-model="form.mode" type="radio" value="cable" />
+            На кабельную линию
           </label>
         </div>
 
@@ -388,28 +395,24 @@ onMounted(async () => {
                 </option>
               </select>
             </label>
-            <label>
-              Провод другой пары
-              <select v-model="form.toWire">
-                <option value="A">A</option>
-                <option value="B">B</option>
-              </select>
-            </label>
           </div>
-          <p v-if="targetLabel" class="target-preview">Сторона Б: {{ targetLabel }}</p>
+          <p v-if="targetLabel" class="target-preview">Назначение: {{ targetLabel }}</p>
         </template>
 
         <div v-else class="form-row">
           <label>
-            Название внешнего кабеля *
-            <input v-model="form.foreignName" placeholder="например, ТЛС-4 с объекта 3" />
+            Кабельная линия *
+            <select v-model="form.toCableId">
+              <option value="">— выберите —</option>
+              <option v-for="c in cables" :key="c.id" :value="c.id">{{ c.name || c.id }}</option>
+            </select>
           </label>
         </div>
 
         <div class="form-row">
           <label>
-            Описание
-            <input v-model="form.description" placeholder="необязательно" size="60" />
+            Примечание
+            <input v-model="form.note" placeholder="необязательно" size="60" />
           </label>
         </div>
 
@@ -418,10 +421,6 @@ onMounted(async () => {
           <button type="button" @click="resetForm">Отмена</button>
         </div>
       </form>
-
-      <datalist id="conn-types">
-        <option v-for="t in connTypes" :key="t" :value="t" />
-      </datalist>
     </div>
   </section>
   <section v-else>
@@ -448,12 +447,8 @@ th { background: #f8fafc; font-weight: 600; }
 .delete-btn { border: none; background: none; cursor: pointer; font-size: 1.1rem; padding: 0.2rem; border-radius: 4px; }
 .delete-btn:hover { background: #fee2e2; }
 .cross-form {
-  margin-top: 1rem;
-  padding: 1rem;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background: #fff;
-  max-width: 900px;
+  margin-top: 1rem; padding: 1rem;
+  border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; max-width: 900px;
 }
 .cross-form h4 { margin-bottom: 0.75rem; color: #334155; }
 .form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
