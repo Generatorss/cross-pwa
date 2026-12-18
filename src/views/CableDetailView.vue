@@ -113,11 +113,16 @@ const fullPairs = computed(() => {
   return set
 })
 
+function pairFreeSlots(pairId: string): number {
+  return Math.max(0, MAX_CORES_PER_PAIR - (pairLoads.value.get(pairId) || 0))
+}
+
 function cancelForm() { showForm.value = false; editingId.value = null }
 function openCreate() {
   const last = cores.value[cores.value.length - 1]
   form.value = { core_number: (Number(last?.core_number) || 0) + 1, from_pair: '', to_pair: '' }
   editingId.value = null
+  showBatchForm.value = false
   showForm.value = true
 }
 function openEdit(core: any) {
@@ -127,6 +132,7 @@ function openEdit(core: any) {
     to_pair: core.to_pair || '',
   }
   editingId.value = core.id
+  showBatchForm.value = false
   showForm.value = true
 }
 
@@ -217,6 +223,8 @@ async function reloadToPlintPairs() {
 }
 function openBatchCreate() {
   const last = cores.value[cores.value.length - 1]
+  showForm.value = false
+  editingId.value = null
   batch.value = {
     core_number_start: (Number(last?.core_number) || 0) + 1,
     from_plint: '', from_start: 0, from_end: 0,
@@ -227,28 +235,26 @@ function openBatchCreate() {
   showBatchForm.value = true
 }
 
-const batchCount = computed(() => {
-  if (!batch.value.from_plint || !fromPlintPairs.value.length) return 0
-  return fromPlintPairs.value
-    .filter(p => Number(p.pair_number) >= batch.value.from_start && Number(p.pair_number) <= batch.value.from_end)
-    .length
-})
+interface BatchPlanItem {
+  fromPair: any
+  toPairId: string
+  count: number
+}
 
-async function submitBatch() {
-  if (!batch.value.from_plint) { alert('Выберите плинт «От»'); return }
+function buildBatchPlan(): { items: BatchPlanItem[]; error: string } {
+  if (!batch.value.from_plint || !fromPlintPairs.value.length) return { items: [], error: '' }
   const fromRange = fromPlintPairs.value.filter(
     p => Number(p.pair_number) >= batch.value.from_start && Number(p.pair_number) <= batch.value.from_end
   )
-  if (!fromRange.length) { alert('В диапазоне «От» нет пар'); return }
+  if (!fromRange.length) return { items: [], error: 'В диапазоне «От» нет пар' }
 
-  let toAssignments: Array<string | ''> = fromRange.map(() => '')
+  let toAssignments: string[] = fromRange.map(() => '')
   let toRange: any[] = []
-
   if (batch.value.to_plint) {
     const toRangeAll = toPlintPairs.value
     if (batch.value.to_start === batch.value.to_end) {
       const target = toRangeAll.find(p => Number(p.pair_number) === batch.value.to_start)
-      if (!target) { alert('Пара «К» не найдена'); return }
+      if (!target) return { items: [], error: 'Пара «К» не найдена' }
       toAssignments = fromRange.map(() => target.id)
       toRange = [target]
     } else {
@@ -256,25 +262,9 @@ async function submitBatch() {
         p => Number(p.pair_number) >= batch.value.to_start && Number(p.pair_number) <= batch.value.to_end
       )
       if (toRange.length !== fromRange.length) {
-        alert(`Длина диапазона «К» (${toRange.length}) должна совпадать с «От» (${fromRange.length})`)
-        return
+        return { items: [], error: `Длина диапазона «К» (${toRange.length}) должна совпадать с «От» (${fromRange.length})` }
       }
       toAssignments = toRange.map(p => p.id)
-    }
-  }
-
-  // Одна жила занимает один верхний контакт; всего у пары их два (А и Б).
-  // Учитываем и новые жилы «От», и новые жилы «К» (включая общий приёмник).
-  const additions = new Map<string, number>()
-  for (const p of fromRange) additions.set(p.id, (additions.get(p.id) || 0) + 1)
-  for (const id of toAssignments) {
-    if (id) additions.set(id, (additions.get(id) || 0) + 1)
-  }
-  for (const [pairId, add] of additions) {
-    const current = pairLoads.value.get(pairId) || 0
-    if (current + add > MAX_CORES_PER_PAIR) {
-      alert(`Пара «${await resolvePairLabel(pairId)}»: уже занято ${current} из ${MAX_CORES_PER_PAIR} жил, добавляется ${add}. Выберите другую пару.`)
-      return
     }
   }
 
@@ -282,37 +272,81 @@ async function submitBatch() {
     const fromIds = new Set(fromRange.map(p => p.id))
     for (const p of toRange) {
       if (fromIds.has(p.id)) {
-        alert('Диапазоны «От» и «К» пересекаются на одном плинте.')
-        return
+        return { items: [], error: 'Диапазоны «От» и «К» пересекаются на одном плинте.' }
       }
     }
   }
 
+  const items: BatchPlanItem[] = []
+  if (batch.value.to_plint && batch.value.to_start === batch.value.to_end) {
+    const targetId = toAssignments[0]
+    const targetFree = pairFreeSlots(targetId)
+    const fromPlans = fromRange
+      .map(p => ({ fromPair: p, free: pairFreeSlots(p.id) }))
+      .filter(item => item.free > 0)
+    const requested = fromPlans.reduce((sum, item) => sum + item.free, 0)
+    if (!requested) return { items: [], error: `Все выбранные пары «От» уже заполнены (${MAX_CORES_PER_PAIR}/${MAX_CORES_PER_PAIR}).` }
+    if (!targetFree) return { items: [], error: `Пара «К» уже заполнена (${MAX_CORES_PER_PAIR}/${MAX_CORES_PER_PAIR}).` }
+    if (requested > targetFree) {
+      return { items: [], error: `На одну пару «К» можно подключить не более ${MAX_CORES_PER_PAIR} жил с учётом уже занятых. Укажите диапазон «К» по числу пар «От» или сократите диапазон «От».` }
+    }
+    for (const item of fromPlans) items.push({ fromPair: item.fromPair, toPairId: targetId, count: item.free })
+  } else if (batch.value.to_plint) {
+    for (let i = 0; i < fromRange.length; i++) {
+      const fromPair = fromRange[i]
+      const toPairId = toAssignments[i]
+      const count = Math.min(pairFreeSlots(fromPair.id), pairFreeSlots(toPairId))
+      if (count > 0) items.push({ fromPair, toPairId, count })
+    }
+  } else {
+    for (const fromPair of fromRange) {
+      const count = pairFreeSlots(fromPair.id)
+      if (count > 0) items.push({ fromPair, toPairId: '', count })
+    }
+  }
+
+  if (!items.length) return { items: [], error: `Свободных контактов для добавления жил нет: выбранные пары заполнены (${MAX_CORES_PER_PAIR}/${MAX_CORES_PER_PAIR}).` }
+  return { items, error: '' }
+}
+
+const batchPlan = computed(() => buildBatchPlan())
+const batchCount = computed(() => batchPlan.value.items.reduce((sum, item) => sum + item.count, 0))
+
+async function submitBatch() {
+  if (!batch.value.from_plint) { alert('Выберите плинт «От»'); return }
+  const plan = batchPlan.value
+  if (plan.error) { alert(plan.error); return }
+  if (!plan.items.length) { alert('Нет свободных контактов для добавления жил.'); return }
+
   batchSaving.value = true
   try {
     const now = new Date().toISOString()
-    const entries = fromRange.map((fromPair, i) => {
-      const id = generatePbId()
-      const coreNum = batch.value.core_number_start + i
-      const toPairId = toAssignments[i] || ''
-      const record = {
-        id, cable: cableId,
-        core_number: coreNum,
-        from_pair: fromPair.id,
-        to_pair: toPairId,
-        created: now, updated: now,
-      }
-      return {
-        collection: 'cores',
-        record,
-        payload: {
+    const entries: Array<{ collection: string; record: Record<string, any>; payload: Record<string, any> }> = []
+    let offset = 0
+    for (const item of plan.items) {
+      for (let j = 0; j < item.count; j++) {
+        const id = generatePbId()
+        const coreNum = batch.value.core_number_start + offset
+        offset++
+        const record = {
           id, cable: cableId,
           core_number: coreNum,
-          from_pair: fromPair.id,
-          to_pair: toPairId,
-        },
+          from_pair: item.fromPair.id,
+          to_pair: item.toPairId,
+          created: now, updated: now,
+        }
+        entries.push({
+          collection: 'cores',
+          record,
+          payload: {
+            id, cable: cableId,
+            core_number: coreNum,
+            from_pair: item.fromPair.id,
+            to_pair: item.toPairId,
+          },
+        })
       }
-    })
+    }
     await saveBatchCreates(entries, now)
     showBatchForm.value = false
     await load()
@@ -391,6 +425,10 @@ function pairOptionLabel(p: any): string {
 
     <form v-if="showBatchForm" class="batch-form" @submit.prevent="submitBatch">
       <h4>Создать несколько жил</h4>
+      <p class="hint-small">
+        По умолчанию на каждую свободную пару создаются две жилы — верхние контакты А и Б.
+        Если на паре уже занят один контакт, добавляется недостающая жила.
+      </p>
 
       <label>Начальный номер жилы
         <input type="number" min="1" v-model.number="batch.core_number_start" />
@@ -448,10 +486,13 @@ function pairOptionLabel(p: any): string {
             </select>
           </label>
           <span class="hint-small">
-            Если с = по — все жилы идут на эту пару. Иначе длина диапазона должна совпадать с «От».
+            Если «с» = «по» — жилы выбранных пар «От» идут на одну пару «К» в пределах двух свободных контактов.
+            Иначе длина диапазона «К» должна совпадать с «От».
           </span>
         </div>
       </fieldset>
+
+      <p v-if="batchPlan.error" class="batch-error">{{ batchPlan.error }}</p>
 
       <div class="form-actions">
         <button type="submit" class="btn-primary" :disabled="batchSaving || batchCount === 0">
@@ -497,6 +538,7 @@ function pairOptionLabel(p: any): string {
 .range-row label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: #334155; }
 .range-row select { padding: 0.3rem 0.5rem; border: 1px solid #cbd5e1; border-radius: 6px; }
 .hint-small { font-size: 0.78rem; color: #64748b; }
+.batch-error { font-size: 0.82rem; color: #b91c1c; }
 .core-form label, .batch-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: #334155; }
 .core-form input[type=number], .batch-form input[type=number] { padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; max-width: 120px; }
 .field { display: flex; flex-direction: column; gap: 0.25rem; }
