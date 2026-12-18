@@ -13,10 +13,13 @@ export interface CoreGroupRow {
   key: string
   coreIds: string[]
   coreNumbers: number[]
+  coreLetters: CoreLetter[]
   fromPair: string
   toPair: string
   broken: boolean
 }
+
+export type CoreLetter = 'А' | 'Б'
 
 const EMPTY_CABLE_STATS: CableCoreStats = {
   total: 0,
@@ -102,6 +105,7 @@ export function groupCoreRows(cores: any[]): CoreGroupRow[] {
     if (existing && existing.coreIds.length < MAX_CORES_PER_PAIR) {
       existing.coreIds.push(core.id)
       existing.coreNumbers.push(Number(core.core_number))
+      existing.coreLetters.push('Б')
       continue
     }
 
@@ -109,6 +113,7 @@ export function groupCoreRows(cores: any[]): CoreGroupRow[] {
       key: existing ? `core|${core.id}` : pairKey ? `pair|${pairKey}` : `core|${core.id}`,
       coreIds: [core.id],
       coreNumbers: [Number(core.core_number)],
+      coreLetters: ['А'],
       fromPair,
       toPair,
       broken: !isWhole,

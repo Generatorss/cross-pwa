@@ -7,26 +7,6 @@ import { boxShortLabel } from '@/utils/labels'
 import { MAX_CORES_PER_PAIR } from '@/utils/cableAccounting'
 // ...
 
-watch(() => props.restrictToCabinet, async (newCab) => {
-  if (!newCab) return
-  const cab = await db.cabinets.get(newCab)
-  if (!cab) return
-  selObject.value = cab.object || ''
-  selCabinet.value = cab.id || ''
-  selRack.value = ''
-  selBox.value = ''
-  selPlint.value = ''
-  selPair.value = ''
-  await loadCabinets()
-  await loadRacks()
-  racks.value = []
-  boxes.value = []
-  plints.value = []
-  pairs.value = []
-  emit('update:modelValue', '')
-  persistPath()
-})
-
 const props = defineProps<{
   modelValue: string
   disabled?: boolean
@@ -268,6 +248,27 @@ async function onPlintChange() {
 function onPairChange() {
   emit('update:modelValue', selPair.value || '')
 }
+
+// Наблюдатель размещён после всех объявлений: setup не должен трогать ref/props до создания.
+watch(() => props.restrictToCabinet, async (newCab) => {
+  if (!newCab) return
+  const cab = await db.cabinets.get(newCab)
+  if (!cab) return
+  selObject.value = cab.object || ''
+  selCabinet.value = cab.id || ''
+  selRack.value = ''
+  selBox.value = ''
+  selPlint.value = ''
+  selPair.value = ''
+  racks.value = []
+  boxes.value = []
+  plints.value = []
+  pairs.value = []
+  await loadCabinets()
+  await loadRacks()
+  emit('update:modelValue', '')
+  persistPath()
+})
 </script>
 
 <template>

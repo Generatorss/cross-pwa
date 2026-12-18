@@ -30,6 +30,8 @@ const formId = ref(0)
 const coreFormEl = ref<HTMLElement | null>(null)
 const form = ref({ core_number: 1, from_pair: '', to_pair: '' })
 const saving = ref(false)
+const selectedRowKeys = ref<Set<string>>(new Set())
+const deletingRows = ref(false)
 
 const fromPairLocation = ref('')
 const toPairLocation = ref('')
@@ -157,12 +159,75 @@ function openEdit(core: any) {
 
 const coreRows = computed<CoreGroupRow[]>(() => groupCoreRows(cores.value))
 
-function rowCoreNumbers(row: CoreGroupRow): string {
-  return row.coreNumbers.join(', ')
+function rowLetters(row: CoreGroupRow): string {
+  return row.coreLetters.join(' и ')
 }
 
 function rowIsPair(row: CoreGroupRow): boolean {
   return !row.broken && row.coreIds.length > 0
+}
+
+const allRowsSelected = computed(
+  () => coreRows.value.length > 0 && coreRows.value.every(row => selectedRowKeys.value.has(row.key))
+)
+const someRowsSelected = computed(
+  () => selectedRowKeys.value.size > 0 && selectedRowKeys.value.size < coreRows.value.length
+)
+const selectedRowCount = computed(
+  () => coreRows.value.filter(row => selectedRowKeys.value.has(row.key)).length
+)
+const selectedCoreIds = computed(() =>
+  coreRows.value.filter(row => selectedRowKeys.value.has(row.key)).flatMap(row => row.coreIds)
+)
+
+function toggleRow(row: CoreGroupRow) {
+  const next = new Set(selectedRowKeys.value)
+  if (next.has(row.key)) next.delete(row.key)
+  else next.add(row.key)
+  selectedRowKeys.value = next
+}
+
+function toggleAllRows() {
+  selectedRowKeys.value = allRowsSelected.value
+    ? new Set()
+    : new Set(coreRows.value.map(row => row.key))
+}
+
+/** Массовое удаление выбранных строк кабеля (только admin). Целая пара удаляет обе жилы. */
+async function removeSelectedRows() {
+  if (!isAdmin()) { alert('Удаление доступно только администратору'); return }
+  const ids = [...selectedCoreIds.value]
+  if (!ids.length) { alert('Выберите жилы для удаления'); return }
+  const countPairs = selectedRowCount.value
+  const message = `Удалить выбранные жилы: ${ids.length} шт. (${countPairs} строк(и))?`
+  if (!confirm(message)) return
+  deletingRows.value = true
+  try {
+    let deleted = 0
+    let failedIds: string[] = []
+    for (let i = 0; i < ids.length; i++) {
+      try {
+        await saveDelete('cores', ids[i])
+        deleted++
+        if (editingId.value === ids[i]) cancelForm()
+      } catch (err) {
+        failedIds.push(ids[i])
+        console.error('Не удалось удалить жилу', ids[i], err)
+      }
+    }
+    // Оставляем выбранными только строки, содержащие неудáлённые жилы.
+    const remaining = new Set<string>()
+    for (const row of coreRows.value) {
+      if (row.coreIds.some(id => failedIds.includes(id))) remaining.add(row.key)
+    }
+    selectedRowKeys.value = remaining
+    await load()
+    if (failedIds.length) alert(`Удалено: ${deleted} из ${ids.length}. Не удалось удалить жилы: ${failedIds.length}.`)
+  } catch (e: any) {
+    alert(`Ошибка: ${e?.message || e}`)
+  } finally {
+    deletingRows.value = false
+  }
 }
 
 function openEditRow(row: CoreGroupRow) {
@@ -243,12 +308,32 @@ async function submit() {
   } finally { saving.value = false }
 }
 
-async function removeCore(core: any) {
+async function removeCore(row: CoreGroupRow) {
   if (!isAdmin()) { alert('Удаление доступно только администратору'); return }
-  if (!confirm(`Удалить жилу № ${core.core_number}?`)) return
-  await saveDelete('cores', core.id)
-  if (editingId.value === core.id) cancelForm()
-  await load()
+  const name = `Пара ${pairLabels.value[row.fromPair] || row.fromPair} (${rowLetters(row)})`
+  if (!confirm(`Удалить ${name}${row.coreIds.length > 1 ? ' — обе жилы' : ''}?`)) return
+  deletingRows.value = true
+  try {
+    let deleted = 0
+    for (const id of row.coreIds) {
+      try {
+        await saveDelete('cores', id)
+        deleted++
+        if (editingId.value === id) cancelForm()
+      } catch (err) {
+        console.error('Не удалось удалить жилу', id, err)
+      }
+    }
+    const next = new Set(selectedRowKeys.value)
+    next.delete(row.key)
+    selectedRowKeys.value = next
+    if (deleted) await load()
+    if (deleted < row.coreIds.length) alert('Не все жилы удалось удалить.')
+  } catch (e: any) {
+    alert(`Ошибка: ${e?.message || e}`)
+  } finally {
+    deletingRows.value = false
+  }
 }
 
 // === batch ===
@@ -497,6 +582,14 @@ function pairOptionLabel(p: any): string {
         </button>
         <button v-if="canEdit()" class="btn-primary" @click="openCreate">+ Жила</button>
         <button v-if="canEdit()" class="btn-primary" @click="openBatchCreate">+ Несколько жил</button>
+        <button
+          v-if="isAdmin() && selectedRowCount > 0"
+          class="btn-ghost danger-ghost"
+          :disabled="deletingRows"
+          @click="removeSelectedRows"
+        >
+          {{ deletingRows ? 'Удаление…' : `Удалить выбранные (${selectedCoreIds.length})` }}
+        </button>
       </div>
     </div>
     <p v-if="legacyCompanions.length" class="hint-small">
@@ -504,9 +597,6 @@ function pairOptionLabel(p: any): string {
     </p>
 
     <form v-if="showForm" ref="coreFormEl" class="core-form" @submit.prevent="submit">
-      <label>№ жилы
-        <input type="number" min="1" v-model.number="form.core_number" />
-      </label>
       <div class="field">
         <span class="lbl">От пары{{ fromPairLocation ? ` (${fromPairLocation})` : '' }}</span>
         <PairPicker :key="`from-${formId}`" v-model="form.from_pair" :disabled="saving" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="from" :restrict-to-cabinet="cable?.from_cabinet || undefined" />
@@ -608,7 +698,23 @@ function pairOptionLabel(p: any): string {
 
     <table v-else class="cores-table">
       <thead>
-        <tr>
+        <tr v-if="isAdmin()">
+          <th class="col-select">
+            <input
+              type="checkbox"
+              :checked="allRowsSelected"
+              :indeterminate="someRowsSelected"
+              :disabled="deletingRows"
+              title="Выбрать все строки"
+              @change="toggleAllRows"
+            />
+          </th>
+          <th>№ жилы</th>
+          <th>От пары</th>
+          <th>К паре</th>
+          <th></th>
+        </tr>
+        <tr v-if="!isAdmin()">
           <th>№ жилы</th>
           <th>От пары</th>
           <th>К паре</th>
@@ -617,13 +723,21 @@ function pairOptionLabel(p: any): string {
       </thead>
       <tbody>
         <tr v-for="row in coreRows" :key="row.key" :class="{ 'broken-row': row.broken }">
+          <td v-if="isAdmin()" class="col-select">
+            <input
+              type="checkbox"
+              :checked="selectedRowKeys.has(row.key)"
+              :disabled="deletingRows"
+              @change="toggleRow(row)"
+            />
+          </td>
           <td>
             <template v-if="rowIsPair(row)">
               <span class="pair-chip">{{ rowSummary(row) }}</span>
-              <span class="core-nums">жилы {{ rowCoreNumbers(row) }}</span>
+              <span class="core-nums">жилы {{ rowLetters(row) }}</span>
             </template>
             <template v-else>
-              <span class="core-single">{{ rowCoreNumbers(row) }}</span>
+              <span class="core-single">{{ rowLetters(row) }}</span>
               <span class="pair-chip broken">разбитая пара</span>
             </template>
           </td>
@@ -636,15 +750,13 @@ function pairOptionLabel(p: any): string {
               class="btn-link"
               @click="openEditRow(row)"
             >Изменить</button>
-            <template v-if="isAdmin()">
-              <button
-                v-for="coreId in row.coreIds"
-                :key="coreId"
-                type="button"
-                class="btn-link danger"
-                @click="removeCore(cores.find(c => c.id === coreId))"
-              >Удалить {{ cores.find(c => c.id === coreId)?.core_number }}</button>
-            </template>
+            <button
+              v-if="isAdmin()"
+              type="button"
+              class="btn-link danger"
+              :disabled="deletingRows"
+              @click="removeCore(row)"
+            >Удалить</button>
           </td>
         </tr>
       </tbody>
