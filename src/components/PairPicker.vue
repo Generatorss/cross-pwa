@@ -10,6 +10,10 @@ import { MAX_CORES_PER_PAIR } from '@/utils/cableAccounting'
 const props = defineProps<{
   modelValue: string
   disabled?: boolean
+  /** Режим редактирования существующей жилы: показываем и блокируем путь, не даём менять пары. */
+  locked?: boolean
+  /** Показывать строку «занято 1/2» у пар в выпадающем списке. */
+  showLoad?: boolean
   persistKey?: string
   disabledPairs?: Set<string>
   pairLoads?: Map<string, number>
@@ -84,8 +88,9 @@ function isDisabled(pair: any): boolean {
 }
 
 function pairUsageLabel(pair: any): string {
-  if (isDisabled(pair)) return ` — занята (${MAX_CORES_PER_PAIR}/${MAX_CORES_PER_PAIR})`
+  if (props.showLoad === false) return ''
   const load = props.pairLoads?.get(pair.id) || 0
+  if (isDisabled(pair)) return ` — занята (${MAX_CORES_PER_PAIR}/${MAX_CORES_PER_PAIR})`
   return load > 0 ? ` — занято ${load}/${MAX_CORES_PER_PAIR}` : ''
 }
 
@@ -249,11 +254,9 @@ function onPairChange() {
   emit('update:modelValue', selPair.value || '')
 }
 
-// Наблюдатель размещён после всех объявлений: setup не должен трогать ref/props до создания.
-watch(() => props.restrictToCabinet, async (newCab) => {
-  if (!newCab) return
-  const cab = await db.cabinets.get(newCab)
-  if (!cab) return
+async function applyCabinetRestriction() {
+  const cab = props.restrictToCabinet ? await db.cabinets.get(props.restrictToCabinet) : null
+  if (!cab) return false
   selObject.value = cab.object || ''
   selCabinet.value = cab.id || ''
   selRack.value = ''
@@ -266,34 +269,49 @@ watch(() => props.restrictToCabinet, async (newCab) => {
   pairs.value = []
   await loadCabinets()
   await loadRacks()
-  emit('update:modelValue', '')
   persistPath()
+  return true
+}
+
+// Наблюдатель размещён после всех объявлений: setup не должен трогать ref/props до создания.
+watch(() => props.restrictToCabinet, async (newCab) => {
+  if (!newCab) return
+  if (await applyCabinetRestriction()) emit('update:modelValue', '')
 })
+
+// Внешний modelValue (открытие другой жилы в той же форме) должен отображаться в полях.
+watch(() => props.modelValue, async (pairId) => {
+  if (!pairId) return
+  selPair.value = pairId
+  if (selPlint.value && pairs.value.some(p => p.id === pairId)) return
+  await resolveFromModelValue()
+}, { flush: 'post' })
+
 </script>
 
 <template>
   <div class="pair-picker">
-    <select v-model="selObject" :disabled="disabled" @change="onObjectChange">
+    <select v-model="selObject" :disabled="disabled || locked" @change="onObjectChange">
       <option value="">Объект</option>
       <option v-for="o in objects" :key="o.id" :value="o.id">{{ o.name || o.id }}</option>
     </select>
-    <select v-model="selCabinet" :disabled="disabled || !selObject" @change="onCabinetChange">
+    <select v-model="selCabinet" :disabled="disabled || locked || !selObject" @change="onCabinetChange">
       <option value="">Шкаф</option>
       <option v-for="c in cabinets" :key="c.id" :value="c.id">{{ c.name || c.id }}</option>
     </select>
-    <select v-model="selRack" :disabled="disabled || !selCabinet" @change="onRackChange">
+    <select v-model="selRack" :disabled="disabled || locked || !selCabinet" @change="onRackChange">
       <option value="">Стойка</option>
       <option v-for="r in racks" :key="r.id" :value="r.id">{{ r.name || r.id }}</option>
     </select>
-    <select v-model="selBox" :disabled="disabled || !selRack" @change="onBoxChange">
+    <select v-model="selBox" :disabled="disabled || locked || !selRack" @change="onBoxChange">
       <option value="">Бокс</option>
       <option v-for="b in boxes" :key="b.id" :value="b.id">{{ b.number || b.name || b.id }}</option>
     </select>
-    <select v-model="selPlint" :disabled="disabled || !selBox" @change="onPlintChange">
+    <select v-model="selPlint" :disabled="disabled || locked || !selBox" @change="onPlintChange">
       <option value="">Плинт</option>
       <option v-for="p in plints" :key="p.id" :value="p.id">Плинт {{ p.number }}</option>
     </select>
-    <select v-model="selPair" :disabled="disabled || !selPlint" @change="onPairChange">
+    <select v-model="selPair" :disabled="disabled || locked || !selPlint" @change="onPairChange">
       <option value="">Пара</option>
       <option
         v-for="p in pairs"

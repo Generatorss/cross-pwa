@@ -26,6 +26,7 @@ const pairLabels = ref<Record<string, string>>({})
 
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
+const editingRowKey = ref<string | null>(null)
 const formId = ref(0)
 const coreFormEl = ref<HTMLElement | null>(null)
 const form = ref({ core_number: 1, from_pair: '', to_pair: '' })
@@ -128,14 +129,19 @@ const fullPairs = computed(() => {
   return set
 })
 
+// В режиме редактирования пикеры заблокированы: показывают жилу, которую
+// редактируют, и не предлагают менять пару.
+const isEditing = computed(() => editingId.value !== null)
+
 function pairFreeSlots(pairId: string): number {
   return Math.max(0, MAX_CORES_PER_PAIR - (pairLoads.value.get(pairId) || 0))
 }
 
-function cancelForm() { showForm.value = false; editingId.value = null }
+function cancelForm() { showForm.value = false; editingId.value = null; editingRowKey.value = null }
 function openCreate() {
   const last = cores.value[cores.value.length - 1]
   formId.value++
+  editingRowKey.value = null
   form.value = { core_number: (Number(last?.core_number) || 0) + 1, from_pair: '', to_pair: '' }
   editingId.value = null
   showBatchForm.value = false
@@ -231,9 +237,17 @@ async function removeSelectedRows() {
 }
 
 function openEditRow(row: CoreGroupRow) {
+  editingRowKey.value = row.key
   const core = cores.value.find(c => c.id === row.coreIds[0])
   if (core) openEdit(core)
 }
+
+const editingPairLabel = computed(() => {
+  if (!editingRowKey.value) return ''
+  const row = coreRows.value.find(r => r.key === editingRowKey.value)
+  if (!row) return ''
+  return row.fromPair ? `Пара ${pairLabels.value[row.fromPair] || row.fromPair} (${rowLetters(row)})` : ''
+})
 
 function rowSummary(row: CoreGroupRow): string {
   if (rowIsPair(row)) return `Пара ${pairLabels.value[row.fromPair] || row.fromPair}`
@@ -599,13 +613,13 @@ function pairOptionLabel(p: any): string {
     <form v-if="showForm" ref="coreFormEl" class="core-form" @submit.prevent="submit">
       <div class="field">
         <span class="lbl">От пары{{ fromPairLocation ? ` (${fromPairLocation})` : '' }}</span>
-        <PairPicker :key="`from-${formId}`" v-model="form.from_pair" :disabled="saving" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="from" :restrict-to-cabinet="cable?.from_cabinet || undefined" />
-        <button v-if="form.from_pair" type="button" class="btn-ghost btn-small" @click="clearFromPair">Свободный конец (висящая жила)</button>
+        <PairPicker :key="`from-${formId}`" v-model="form.from_pair" :disabled="saving" :locked="isEditing" :show-load="false" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="from" :restrict-to-cabinet="cable?.from_cabinet || undefined" />
+        <button v-if="canEdit() && form.from_pair" type="button" class="btn-ghost btn-small" @click="clearFromPair">Свободный конец (висящая жила)</button>
       </div>
       <div class="field">
         <span class="lbl">К паре{{ toPairLocation ? ` (${toPairLocation})` : '' }}</span>
-        <PairPicker :key="`to-${formId}`" v-model="form.to_pair" :disabled="saving" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="to" :restrict-to-cabinet="cable?.to_cabinet || undefined" />
-        <button v-if="form.to_pair" type="button" class="btn-ghost btn-small" @click="clearToPair">Свободный конец (висящая жила)</button>
+        <PairPicker :key="`to-${formId}`" v-model="form.to_pair" :disabled="saving" :locked="isEditing" :show-load="false" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="to" :restrict-to-cabinet="cable?.to_cabinet || undefined" />
+        <button v-if="canEdit() && form.to_pair" type="button" class="btn-ghost btn-small" @click="clearToPair">Свободный конец (висящая жила)</button>
       </div>
       <div class="form-actions">
         <button type="submit" class="btn-primary" :disabled="saving">
