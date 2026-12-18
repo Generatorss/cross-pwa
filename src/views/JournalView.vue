@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { db } from '@/db'
 import { downloadCabinetJournal } from '@/utils/journalXlsx'
 import { downloadCabinetJournalPdf } from '@/utils/journalPdf'
-import { useRouter } from 'vue-router'
-const router = useRouter()
-const useTemplate = ref(false)
 
 interface BoxWithRack {
   box: any
   rack: any
   boxLabel: string
 }
+
+const router = useRouter()
 
 const cabinets = ref<any[]>([])
 const selectedCabinet = ref<string>('')
@@ -20,7 +20,11 @@ const loadingCabinets = ref(false)
 const loadingBoxes = ref(false)
 const generating = ref(false)
 const generatingPdf = ref(false)
+
 const useSavePicker = ref(false)
+const useTemplate = ref(false)
+const includeCover = ref(false)
+const includeSchedule = ref(false)
 
 function extractNumber(value: any): string {
   if (value === null || value === undefined || value === '') return '?'
@@ -84,7 +88,13 @@ async function generate() {
   if (!boxesWithRack.value.length) { alert('В выбранном шкафу нет боксов.'); return }
   generating.value = true
   try {
-    await downloadCabinetJournal(selectedCabinet.value, useSavePicker.value, useTemplate.value)
+    await downloadCabinetJournal(
+      selectedCabinet.value,
+      useSavePicker.value,
+      useTemplate.value,
+      includeCover.value,
+      includeSchedule.value
+    )
   } catch (e: any) {
     alert(`Ошибка генерации Excel: ${e?.message || e}`)
     console.error(e)
@@ -98,7 +108,7 @@ async function generatePdf() {
   if (!boxesWithRack.value.length) { alert('В выбранном шкафу нет боксов.'); return }
   generatingPdf.value = true
   try {
-    await downloadCabinetJournalPdf(selectedCabinet.value, useSavePicker.value)
+    await downloadCabinetJournalPdf(selectedCabinet.value)
   } catch (e: any) {
     alert(`Ошибка генерации PDF: ${e?.message || e}`)
     console.error(e)
@@ -140,25 +150,34 @@ async function generatePdf() {
           Бокс <strong>{{ item.boxLabel }}</strong>
         </li>
       </ul>
-      
-	  <label class="picker-option">
-		<input type="checkbox" v-model="useSavePicker" />
-			Выбирать папку при сохранении (диалог «Сохранить как»)
-	  </label>
-	  
-	  <label class="picker-option">
-		<input type="checkbox" v-model="useTemplate" :disabled="generating || generatingPdf" />
-			Применить шаблон пользователя
-		</label>
-		<button
-			type="button"
-			class="template-edit-btn"
-			@click="router.push('/settings/templates')"
-			>
-				Редактировать шаблон
-		</button>
-	  
-	  <div class="actions-row">
+
+      <div class="options">
+        <label class="picker-option">
+          <input type="checkbox" v-model="includeCover" :disabled="generating || generatingPdf" />
+          Добавить обложку
+        </label>
+        <label class="picker-option">
+          <input type="checkbox" v-model="includeSchedule" :disabled="generating || generatingPdf" />
+          Добавить расписание
+        </label>
+        <label class="picker-option">
+          <input type="checkbox" v-model="useTemplate" :disabled="generating || generatingPdf" />
+          Применить шаблон пользователя
+        </label>
+        <label class="picker-option">
+          <input type="checkbox" v-model="useSavePicker" />
+          Выбирать папку при сохранении (диалог «Сохранить как»)
+        </label>
+        <button
+          type="button"
+          class="template-edit-btn"
+          @click="router.push('/settings?tab=templates')"
+        >
+          Редактировать шаблон
+        </button>
+      </div>
+
+      <div class="actions-row">
         <button
           class="generate-btn"
           :disabled="generating || generatingPdf"
@@ -186,17 +205,25 @@ async function generatePdf() {
 .status { color: #334155; font-size: 0.9rem; }
 .boxes-list { list-style: none; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.5rem 0; }
 .boxes-list li { padding: 0.25rem 0; }
-
-.picker-option {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.85rem;
-  color: #334155;
-  cursor: pointer;
+.options {
+  display: flex; flex-direction: column; gap: 0.5rem;
+  padding: 0.75rem; background: #f8fafc; border-radius: 8px;
+  align-items: flex-start;
 }
-
-
+.picker-option {
+  display: flex; align-items: center; gap: 0.4rem;
+  font-size: 0.85rem; color: #334155; cursor: pointer;
+}
+.template-edit-btn {
+  padding: 0.3rem 0.7rem;
+  background: #fff;
+  color: #1e40af;
+  border: 1px solid #1e40af;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.template-edit-btn:hover { background: #eff6ff; }
 .actions-row { display: flex; gap: 0.6rem; }
 .generate-btn {
   padding: 0.5rem 1rem;
@@ -208,17 +235,4 @@ async function generatePdf() {
 .generate-btn:hover:not(:disabled) { background: #1d4ed8; }
 .generate-pdf { background: #b91c1c; }
 .generate-pdf:hover:not(:disabled) { background: #991b1b; }
-
-.template-edit-btn {
-  padding: 0.3rem 0.7rem;
-  background: #fff;
-  color: #1e40af;
-  border: 1px solid #1e40af;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.85rem;
-  align-self: flex-start;
-}
-.template-edit-btn:hover { background: #eff6ff; }
-
 </style>

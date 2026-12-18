@@ -1,15 +1,39 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+
 import { db } from '@/db'
 import { pb } from '@/api/pocketbase'
+import { ref, onMounted, computed, watch } from 'vue'
+// ...
 
-interface PairPickerPath {
-  object: string
-  cabinet: string
-  rack: string
-  box: string
-  plint: string
-}
+watch(() => props.restrictToCabinet, async (newCab) => {
+  if (!newCab) return
+  const cab = await db.cabinets.get(newCab)
+  if (!cab) return
+  selObject.value = cab.object || ''
+  selCabinet.value = cab.id || ''
+  selRack.value = ''
+  selBox.value = ''
+  selPlint.value = ''
+  selPair.value = ''
+  await loadCabinets()
+  await loadRacks()
+  racks.value = []
+  boxes.value = []
+  plints.value = []
+  pairs.value = []
+  emit('update:modelValue', '')
+  persistPath()
+})
+
+const props = defineProps<{
+  modelValue: string
+  disabled?: boolean
+  persistKey?: string
+  disabledPairs?: Set<string>
+  restrictToCabinet?: string
+}>()
+const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const persistKey = computed(() => props.persistKey || 'default')
 
 function getStorageKey(key: string): string {
   const uid = pb.authStore.model?.id || 'guest'
@@ -38,10 +62,6 @@ function savePersisted(key: string, path: { object: string; cabinet: string; rac
     localStorage.setItem(getStorageKey(key), JSON.stringify(path))
   } catch {}
 }
-
-const props = defineProps<{ modelValue: string; disabled?: boolean; persistKey?: string }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
-const persistKey = computed(() => props.persistKey || 'default')
 
 const objects = ref<any[]>([])
 const cabinets = ref<any[]>([])
@@ -74,19 +94,24 @@ function extractNumber(v: any): string {
   const m = s.match(/(\d+)\s*$/)
   return m ? m[1] : s
 }
+
 function firstFilled(...values: any[]): any {
   for (const v of values) { if (v !== null && v !== undefined && v !== '') return v }
   return null
 }
+
 function pairLabel(pair: any): string {
   const plint = plints.value.find(p => p.id === pair.plint)
   const box = boxes.value.find(b => b.id === plint?.box)
   const rack = racks.value.find(r => r.id === box?.rack)
   const rackNum = extractNumber(firstFilled(rack?.number, rack?.name))
   const boxNum = extractNumber(firstFilled(box?.number, box?.name))
-  const plintNum = parseInt(plint?.number, 10) || 0
-  const globalNum = plintNum * 10 + Number(pair.pair_number || 0)
+  const globalNum = Number(pair.pair_number || 0)
   return `${rackNum}.${boxNum}-${String(globalNum).padStart(2, '0')}`
+}
+
+function isDisabled(pair: any): boolean {
+  return !!props.disabledPairs && props.disabledPairs.has(pair.id)
 }
 
 async function loadCabinets() {
@@ -172,6 +197,27 @@ onMounted(async () => {
   objects.value = await db.objects.toArray()
   objects.value.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
 
+  // Ограничение по шкафу: если задан restrictToCabinet — фиксируем объект и шкаф.
+  if (props.restrictToCabinet) {
+    const cab = await db.cabinets.get(props.restrictToCabinet)
+    if (cab) {
+      selObject.value = cab.object || ''
+      selCabinet.value = cab.id || ''
+      await loadCabinets()
+      await loadRacks()
+      // Восстанавливаем путь до стойки/бокса/плинта, если был
+      if (props.modelValue) {
+        await resolveFromModelValue()
+      } else if (selRack.value) {
+        await loadBoxes()
+        if (selBox.value) await loadPlints()
+        if (selPlint.value) await loadPairs()
+      }
+      persistPath()
+      return
+    }
+  }
+
   if (props.modelValue) {
     await resolveFromModelValue()
   } else if (selObject.value) {
@@ -253,7 +299,12 @@ function onPairChange() {
     </select>
     <select v-model="selPair" :disabled="disabled || !selPlint" @change="onPairChange">
       <option value="">Пара</option>
-      <option v-for="p in pairs" :key="p.id" :value="p.id">{{ pairLabel(p) }}</option>
+      <option
+        v-for="p in pairs"
+        :key="p.id"
+        :value="p.id"
+        :disabled="isDisabled(p)"
+      >{{ pairLabel(p) }}{{ isDisabled(p) ? ' — занята' : '' }}</option>
     </select>
   </div>
 </template>

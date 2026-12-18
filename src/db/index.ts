@@ -22,7 +22,6 @@ export interface OutboxItem {
   status: OutboxStatus
 }
 
-// === change_log ===
 export type ChangeLogOp = 'create' | 'update' | 'delete'
 
 export interface ChangeLogEntry {
@@ -33,8 +32,17 @@ export interface ChangeLogEntry {
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null
   user_id: string
+  user_email?: string
   device_id: string
   comment?: string
+  created?: string
+}
+
+export interface SettingEntry {
+  id: string
+  key: string
+  value: string
+  updated?: string
   created?: string
 }
 
@@ -55,6 +63,7 @@ export class CrossDB extends Dexie {
   fault_types!: Table<any>
   faults!: Table<any>
   changeLog!: Table<ChangeLogEntry, string>
+  settings!: Table<SettingEntry, string>
 
   constructor(databaseName = 'CrossDB') {
     super(databaseName)
@@ -81,7 +90,6 @@ export class CrossDB extends Dexie {
     this.version(6).stores({
       outbox: '++id, &opId, collection, recordId, status, clientUpdatedAt, createdAt, [collection+recordId+status]',
     }).upgrade(async (tx) => {
-      // Preserve already queued work from v4/v5. Add retry metadata in place.
       await tx.table('outbox').where('status').equals('synced').delete()
       await tx.table('outbox').toCollection().modify((item: any) => {
         item.opId ||= `legacy_${item.id}`
@@ -91,27 +99,54 @@ export class CrossDB extends Dexie {
         if (item.status === 'processing') item.status = 'pending'
       })
     })
-    // v7 — журнал изменений. Инкрементальная схема: только новая таблица.
     this.version(7).stores({
       changeLog: 'id, entity, entity_id, user_id, created, [entity+entity_id]',
     })
-	// v8 — новая схема cross_connections (по жилам). Старые данные удаляются.
-	this.version(8).stores({
-		cross_connections: 'id, from_pair, wire, to_pair, to_equipment, to_cable, line_name, fault, updated, [from_pair+wire]',
-	}).upgrade(async (tx) => {
-		// Старую схему (from_pair, to_pair, line, updated) не конвертируем — чистим.
-		await tx.table('cross_connections').clear()
-		// Заодно снимаем зависшие операции синка по этой коллекции.
-		await tx.table('outbox').where('collection').equals('cross_connections').delete()
-		})
-	// v9 — cores: привязка жил кабеля к парам плинтов на обоих концах.
-	this.version(9).stores({
-		cores: 'id, cable, core_number, from_pair, to_pair, updated, &[cable+core_number]',
-	}).upgrade(async (tx) => {
-		// Данных нет — чистим на всякий случай и снимаем зависшие операции синка.
-		await tx.table('cores').clear()
-		await tx.table('outbox').where('collection').equals('cores').delete()
-		})
+    this.version(8).stores({
+      cross_connections: 'id, from_pair, wire, to_pair, to_equipment, to_cable, line_name, fault, updated, [from_pair+wire]',
+    }).upgrade(async (tx) => {
+      await tx.table('cross_connections').clear()
+      await tx.table('outbox').where('collection').equals('cross_connections').delete()
+    })
+    this.version(9).stores({
+      cores: 'id, cable, core_number, from_pair, to_pair, updated, &[cable+core_number]',
+    }).upgrade(async (tx) => {
+      await tx.table('cores').clear()
+      await tx.table('outbox').where('collection').equals('cores').delete()
+    })
+    // v10 — настройки (key-value), синхронизируется через общий outbox.
+    // v10 — настройки (key-value), синхронизируется через общий outbox.
+	this.version(10).stores({
+		settings: 'id, &key, updated',
+	})
+	
+	    // v11 — кабельные линии: привязка концов к шкафам (from_cabinet, to_cabinet).
+    this.version(11).stores({
+      cables: 'id, name, from_object, to_object, from_cabinet, to_cabinet, updated',
+    }).upgrade(async (tx) => {
+      // Автозаполнение: если в объекте ровно один шкаф — подставляем его.
+      try {
+        const cabinets = await tx.table('cabinets').toArray()
+        const cables = await tx.table('cables').toArray()
+        for (const cable of cables) {
+          const updates: any = {}
+          if (!cable.from_cabinet && cable.from_object) {
+            const cabs = cabinets.filter((c: any) => c.object === cable.from_object)
+            if (cabs.length === 1) updates.from_cabinet = cabs[0].id
+          }
+          if (!cable.to_cabinet && cable.to_object) {
+            const cabs = cabinets.filter((c: any) => c.object === cable.to_object)
+            if (cabs.length === 1) updates.to_cabinet = cabs[0].id
+          }
+          if (Object.keys(updates).length) {
+            await tx.table('cables').update(cable.id, updates)
+          }
+        }
+      } catch (e) {
+        console.error('v11 migration:', e)
+      }
+    })
+	
   }
 }
 

@@ -27,8 +27,7 @@ async function resolvePairLabelById(pairId: string, snap?: any): Promise<string>
   const rack = box ? await db.racks.get(box.rack) : null
   const rackNum = extractNumber(firstFilled(rack?.number, rack?.name))
   const boxNum = extractNumber(firstFilled(box?.number, box?.name))
-  const plintNum = parseInt(plint?.number, 10) || 0
-  const globalNum = plintNum * 10 + Number(pair.pair_number || 0)
+  const globalNum = Number(pair.pair_number || 0)
   return `${rackNum}.${boxNum}-${String(globalNum).padStart(2, '0')}`
 }
 

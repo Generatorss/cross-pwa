@@ -2,7 +2,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { db } from '@/db'
 import { buildBoxData, type JournalBoxData, type JournalPairRow } from './journalData'
-import { buildLegendEntries, formatLegendEntries } from './journalLegend'
+import { buildLegendLinks, formatLegendLinks } from './journalLegend'
 
 const MARGIN = 6
 const PAGE_W = 297
@@ -34,17 +34,11 @@ async function fileToBase64(url: string): Promise<string> {
 }
 
 async function ensureFont(doc: jsPDF): Promise<void> {
-  if (fontLoaded) {
-    doc.addFileToVFS('PTSans-Regular.ttf', fontRegularBase64)
-    doc.addFont('PTSans-Regular.ttf', 'PTSans', 'normal')
-    doc.addFileToVFS('PTSans-Bold.ttf', fontBoldBase64)
-    doc.addFont('PTSans-Bold.ttf', 'PTSans', 'bold')
-    doc.setFont('PTSans', 'normal')
-    return
+  if (!fontLoaded) {
+    fontRegularBase64 = await fileToBase64('/fonts/PTSans-Regular.ttf')
+    fontBoldBase64 = await fileToBase64('/fonts/PTSans-Bold.ttf')
+    fontLoaded = true
   }
-  fontRegularBase64 = await fileToBase64('/fonts/PTSans-Regular.ttf')
-  fontBoldBase64 = await fileToBase64('/fonts/PTSans-Bold.ttf')
-  fontLoaded = true
   doc.addFileToVFS('PTSans-Regular.ttf', fontRegularBase64)
   doc.addFont('PTSans-Regular.ttf', 'PTSans', 'normal')
   doc.addFileToVFS('PTSans-Bold.ttf', fontBoldBase64)
@@ -121,7 +115,6 @@ export async function downloadCabinetJournalPdf(cabinetId: string, usePicker = f
     }
   }
 
-  // Обычное скачивание → файл в «Загрузках» и в журнале загрузок
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -144,8 +137,8 @@ async function drawPage(doc: jsPDF, spec: PageSpec, pageNum: number, totalPages:
 
   let legendText = ''
   try {
-    const entries = await buildLegendEntries(data.box.id)
-    legendText = formatLegendEntries(entries, '->')
+    const links = await buildLegendLinks(data.box.id)
+    legendText = formatLegendLinks(links, '->')
   } catch (e) {
     console.error('legend error', e)
   }

@@ -1,11 +1,14 @@
 import ExcelJS from 'exceljs'
 import { db } from '@/db'
 import { buildBoxData, type JournalBoxData, type JournalPairRow } from './journalData'
-import { buildLegendEntries, formatLegendEntries } from './journalLegend'
-
+import { buildLegendLinks, formatLegendLinks, fmtRange } from './journalLegend'
+import {
+  applyTemplateToWorksheet, cloneWorksheet, applyCoverTemplate,
+  type CoverContext,
+} from './journalTemplate'
 import { pb } from '@/api/pocketbase'
-import { getActiveTemplate } from '@/utils/templates'
-import { applyTemplateToWorksheet, cloneWorksheet } from './journalTemplate'
+import { getActiveTemplate, type TemplateType } from '@/utils/templates'
+import { getSetting, SETTING_KEYS } from '@/utils/settings'
 
 function thinBorder(): any {
   return {
@@ -52,17 +55,16 @@ async function drawHeaderRow1(
 
   let legendText = ''
   try {
-    const legendEntries = await buildLegendEntries(data.box.id)
-    legendText = formatLegendEntries(legendEntries)
+    const links = await buildLegendLinks(data.box.id)
+    legendText = formatLegendLinks(links, '→')
   } catch (e) {
     console.error('legend error', e)
   }
 
-  // Защита от повторного merge: если строка 1 уже где-то смержена — не падаем.
   try {
     ws.mergeCells(1, 1, 1, 15)
   } catch {
-    // already merged — ок
+    // already merged
   }
 
   const cell = ws.getRow(1).getCell(1)
@@ -162,13 +164,191 @@ async function addBoxSheet(
   }
 }
 
+async function loadActiveTemplateBuffer(type: TemplateType = 'journal_page'): Promise<ArrayBuffer | null> {
+  try {
+    const tpl = await getActiveTemplate(type)
+    if (!tpl) return null
+    const url = pb.files.getUrl(tpl as any, tpl.file)
+    const res = await fetch(url)
+    if (!res.ok) return null
+    return await res.arrayBuffer()
+  } catch (e) {
+    console.error('Не удалось загрузить активный шаблон:', e)
+    return null
+  }
+}
+
+async function addCoverSheet(
+  wb: ExcelJS.Workbook,
+  cabinet: any,
+  object: any
+): Promise<void> {
+  const organization = await getSetting(SETTING_KEYS.ORGANIZATION, '')
+  const userEmail = pb.authStore.model?.email || ''
+  const now = new Date()
+  const dateStr = now.toLocaleDateString('ru-RU')
+  const year = String(now.getFullYear())
+
+  const ctx: CoverContext = {
+    title: 'КРОССОВЫЙ ЖУРНАЛ',
+    objectName: object?.name || '?',
+    cabinetName: cabinet?.name || '?',
+    organization,
+    dateStr,
+    year,
+    userEmail,
+  }
+
+  const tplBuf = await loadActiveTemplateBuffer('cover')
+  if (tplBuf) {
+    try {
+      const tplWb = new ExcelJS.Workbook()
+      await tplWb.xlsx.load(tplBuf)
+      const tplWs = tplWb.worksheets[0]
+      if (tplWs) {
+        const ws = cloneWorksheet(wb, tplWs, 'Обложка')
+        applyCoverTemplate(ws, ctx)
+        return
+      }
+    } catch (e) {
+      console.error('Шаблон обложки не применился, используется встроенная:', e)
+    }
+  }
+
+  const ws = wb.addWorksheet('Обложка')
+  ws.pageSetup = {
+    paperSize: 9,
+    orientation: 'portrait',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    horizontalCentered: true,
+    margins: { top: 1, bottom: 1, left: 1, right: 1, header: 0.4, footer: 0.4 },
+  }
+  ws.getColumn('A').width = 80
+
+  let r = 4
+  const titleCell = ws.getRow(r).getCell(1)
+  titleCell.value = ctx.title
+  titleCell.font = { bold: true, size: 22 }
+  titleCell.alignment = { vertical: 'middle', horizontal: 'center' }
+  ws.getRow(r).height = 40
+  r += 3
+
+  const objCell = ws.getRow(r).getCell(1)
+  objCell.value = `Объект: ${ctx.objectName}`
+  objCell.font = { size: 14 }
+  objCell.alignment = { horizontal: 'center' }
+  r++
+
+  const cabCell = ws.getRow(r).getCell(1)
+  cabCell.value = `Шкаф: ${ctx.cabinetName}`
+  cabCell.font = { size: 14 }
+  cabCell.alignment = { horizontal: 'center' }
+  r++
+
+  if (ctx.organization) {
+    const orgCell = ws.getRow(r).getCell(1)
+    orgCell.value = `Организация: ${ctx.organization}`
+    orgCell.font = { size: 14 }
+    orgCell.alignment = { horizontal: 'center' }
+    r++
+  }
+
+  r += 2
+
+  const dateCell = ws.getRow(r).getCell(1)
+  dateCell.value = `Дата: ${ctx.dateStr}`
+  dateCell.font = { size: 12 }
+  dateCell.alignment = { horizontal: 'center' }
+  r++
+
+  const yearCell = ws.getRow(r).getCell(1)
+  yearCell.value = `Год: ${ctx.year}`
+  yearCell.font = { size: 12 }
+  yearCell.alignment = { horizontal: 'center' }
+  r++
+
+  const userCell = ws.getRow(r).getCell(1)
+  userCell.value = `Пользователь: ${ctx.userEmail}`
+  userCell.font = { size: 12 }
+  userCell.alignment = { horizontal: 'center' }
+}
+
+async function addScheduleSheet(
+  wb: ExcelJS.Workbook,
+  boxDataList: JournalBoxData[],
+  cabinet: any,
+  object: any
+): Promise<void> {
+  const ws = wb.addWorksheet('Расписание')
+  ws.pageSetup = {
+    paperSize: 9,
+    orientation: 'landscape',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    horizontalCentered: true,
+    margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4, header: 0.2, footer: 0.2 },
+  }
+  ws.getColumn('A').width = 140
+
+  let row = 1
+
+  const titleCell = ws.getRow(row).getCell(1)
+  titleCell.value = 'Расписание'
+  titleCell.font = { bold: true, size: 14 }
+  row++
+
+  const objCabCell = ws.getRow(row).getCell(1)
+  objCabCell.value = `${object?.name || '?'}, ${cabinet?.name || '?'}`
+  objCabCell.font = { size: 11 }
+  row++
+
+  const tocCell = ws.getRow(row).getCell(1)
+  tocCell.value = 'Оглавление'
+  tocCell.font = { bold: true, size: 12 }
+  row++
+
+  row++
+
+  for (const data of boxDataList) {
+    const rangeEnd = String(data.pairCount - 1).padStart(2, '0')
+    const headerCell = ws.getRow(row).getCell(1)
+    headerCell.value = `Бокс № ${data.boxLabel} (00-${rangeEnd}):`
+    headerCell.font = { bold: true, size: 11 }
+    row++
+
+    try {
+      const links = await buildLegendLinks(data.box.id)
+      for (const l of links) {
+        const src = fmtRange(l.sourceStart, l.sourceEnd)
+        const dst = fmtRange(l.targetStart, l.targetEnd)
+        const line = `    ${src} → ${l.objectName}, ${l.cabinetName}, Бокс ${l.boxLabel} (${dst});`
+        const cell = ws.getRow(row).getCell(1)
+        cell.value = line
+        cell.font = { size: 10 }
+        row++
+      }
+    } catch (e) {
+      console.error('legend error for box', data.boxLabel, e)
+    }
+
+    row++
+  }
+}
+
 export async function downloadCabinetJournal(
   cabinetId: string,
   usePicker = false,
-  useTemplate = false
+  useTemplate = false,
+  includeCover = false,
+  includeSchedule = false
 ): Promise<void> {
   const cabinet: any = await db.cabinets.get(cabinetId)
   if (!cabinet) throw new Error('Шкаф не найден')
+
+  const object: any = cabinet.object ? await db.objects.get(cabinet.object) : null
 
   const racks: any[] = await db.racks.where('cabinet').equals(cabinetId).toArray()
   const rackIds = racks.map(r => r.id)
@@ -193,29 +373,48 @@ export async function downloadCabinetJournal(
   }
   if (!boxDataList.length) throw new Error('Нет данных для генерации')
 
-  const fileName = `Журнал_${cabinet.name || cabinet.id}.xlsx`
-
-  // === По шаблону ===
-  if (useTemplate) {
-    const tplBuf = await loadActiveTemplateBuffer()
-    if (tplBuf) {
-      const wb = await buildFromTemplate(tplBuf, boxDataList)
-      if (wb.worksheets.length > 0) {
-        await saveWorkbook(wb, fileName, usePicker)
-        return
-      }
-      console.warn('Шаблон не дал листов — fallback на встроенный')
-    } else {
-      console.warn('Активный шаблон не найден — используется встроенный')
-    }
-  }
-
-  // === Встроенный ===
   const wb = new ExcelJS.Workbook()
   wb.creator = 'Кроссовые журналы'
   wb.created = new Date()
 
+  if (includeCover) {
+    await addCoverSheet(wb, cabinet, object)
+  }
+
+  if (includeSchedule) {
+    await addScheduleSheet(wb, boxDataList, cabinet, object)
+  }
+
+  const tplBuf = useTemplate ? await loadActiveTemplateBuffer('journal_page') : null
+  const tplAvailable = !!tplBuf
+
   for (const data of boxDataList) {
+    if (tplAvailable) {
+      try {
+        const tplWb = new ExcelJS.Workbook()
+        await tplWb.xlsx.load(tplBuf!)
+        const tplWs = tplWb.worksheets[0]
+        if (!tplWs) throw new Error('Шаблон пустой')
+
+        const ws = cloneWorksheet(wb, tplWs, `Бокс ${data.boxLabel}`)
+        const rangeEnd = String(data.pairCount - 1).padStart(2, '0')
+        const headerText = `${data.object?.name || '?'}, ${data.cabinet?.name || '?'}, Бокс № ${data.boxLabel} (00-${rangeEnd}):`
+
+        let legendText = ''
+        try {
+          const links = await buildLegendLinks(data.box.id)
+          legendText = formatLegendLinks(links, '→')
+        } catch (e) {
+          console.error('legend error', e)
+        }
+
+        applyTemplateToWorksheet(ws, data, headerText, legendText)
+        continue
+      } catch (e) {
+        console.error('Шаблон не применился для бокса', data.boxLabel, '— используется встроенный:', e)
+      }
+    }
+
     const pages = Math.max(1, Math.ceil(data.pairCount / 100))
     for (let pageIdx = 0; pageIdx < pages; pageIdx++) {
       const startNum = pageIdx * 100
@@ -228,58 +427,9 @@ export async function downloadCabinetJournal(
   }
 
   if (wb.worksheets.length === 0) throw new Error('Нет данных для генерации')
+
+  const fileName = `Журнал_${cabinet.name || cabinet.id}.xlsx`
   await saveWorkbook(wb, fileName, usePicker)
-}
-
-async function loadActiveTemplateBuffer(): Promise<ArrayBuffer | null> {
-  try {
-    const tpl = await getActiveTemplate('journal_page')
-    if (!tpl) return null
-    const url = pb.files.getUrl(tpl as any, tpl.file)
-    const res = await fetch(url)
-    if (!res.ok) return null
-    return await res.arrayBuffer()
-  } catch (e) {
-    console.error('Не удалось загрузить активный шаблон:', e)
-    return null
-  }
-}
-
-async function buildFromTemplate(
-  templateBuffer: ArrayBuffer,
-  boxDataList: JournalBoxData[]
-): Promise<ExcelJS.Workbook> {
-  const wb = new ExcelJS.Workbook()
-  wb.creator = 'Кроссовые журналы'
-  wb.created = new Date()
-
-  for (const data of boxDataList) {
-    const tplWb = new ExcelJS.Workbook()
-    await tplWb.xlsx.load(templateBuffer)
-    const tplWs = tplWb.worksheets[0]
-    if (!tplWs) continue
-
-    const ws = cloneWorksheet(wb, tplWs, `Бокс ${data.boxLabel}`)
-
-    const rangeEnd = String(data.pairCount - 1).padStart(2, '0')
-    const headerText = `${data.object?.name || '?'}, ${data.cabinet?.name || '?'}, Бокс № ${data.boxLabel} (00-${rangeEnd}):`
-
-    let legendText = ''
-    try {
-      const entries = await buildLegendEntries(data.box.id)
-      legendText = formatLegendEntries(entries)
-    } catch (e) {
-      console.error('legend error', e)
-    }
-
-    try {
-      applyTemplateToWorksheet(ws, data, headerText, legendText)
-    } catch (e) {
-      console.error('applyTemplateToWorksheet failed:', e)
-    }
-  }
-
-  return wb
 }
 
 async function saveWorkbook(wb: ExcelJS.Workbook, fileName: string, usePicker: boolean): Promise<void> {

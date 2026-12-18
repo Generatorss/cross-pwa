@@ -82,6 +82,10 @@ async function restoreFromPersisted() {
     if (selPlint.value && !plints.value.some(p => p.id === selPlint.value)) selPlint.value = ''
   }
   persistPath()
+  // Эмитим актуальный плинт — чтобы родитель (v-model) получил значение
+  // после восстановления из localStorage. Без этого watch в родителе не сработает,
+  // и списки пар (from/to) останутся пустыми.
+  emit('update:modelValue', selPlint.value || '')
 }
 
 async function resolveFromModelValue() {

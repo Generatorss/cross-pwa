@@ -105,7 +105,6 @@ async function doSample() {
 
 <template>
   <div class="templates-view">
-    <h2>Настройки → Шаблоны</h2>
     <p class="hint">
       Шаблоны Excel для генерации журнала. Один шаблон каждого типа может быть активным
       (используется в «Журнале» при включённой галочке «Применить шаблон»).
@@ -158,21 +157,21 @@ async function doSample() {
           <td>{{ t.name }}</td>
           <td>{{ TYPE_LABELS[t.type] || t.type }}</td>
           <td>
-			<span v-if="t.is_default" class="badge badge-active">активный</span>
-			<span
-				v-else-if="canEdit"
-				class="badge badge-clickable"
-				:class="{ disabled: workingId === t.id }"
-				title="Нажмите, чтобы активировать"
-				@click="doSetActive(t)"
-				>активировать</span>
-			<span v-else class="badge">—</span>
-		  </td>
+            <span v-if="t.is_default" class="badge badge-active">активный</span>
+            <span
+              v-else-if="canEdit"
+              class="badge badge-clickable"
+              :class="{ disabled: workingId === t.id }"
+              title="Нажмите, чтобы активировать"
+              @click="doSetActive(t)"
+            >активировать</span>
+            <span v-else class="badge">—</span>
+          </td>
           <td class="file-cell">{{ t.file }}</td>
           <td class="actions">
             <button class="btn-link" :disabled="workingId === t.id" @click="doDownload(t)">Скачать</button>
             <button v-if="!t.is_default && canEdit" class="btn-link" :disabled="workingId === t.id" @click="doSetActive(t)">
-              Сделать активным
+              Активировать
             </button>
             <button v-if="isAdmin" class="btn-link danger" :disabled="workingId === t.id" @click="doDelete(t)">
               Удалить
@@ -218,12 +217,7 @@ async function doSample() {
 .actions { text-align: right; white-space: nowrap; }
 .badge { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 10px; font-size: 0.75rem; background: #e5e7eb; color: #374151; }
 .badge-active { background: #dcfce7; color: #166534; }
-
-.badge { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 10px; font-size: 0.75rem; background: #e5e7eb; color: #374151; }
-.badge-active { background: #dcfce7; color: #166534; }
-.badge-inactive { background: #f1f5f9; color: #64748b; }
 .badge-clickable { background: #e0e7ff; color: #1e40af; cursor: pointer; }
 .badge-clickable:hover { background: #c7d2fe; }
 .badge-clickable.disabled { opacity: 0.5; cursor: wait; }
-
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { db } from '@/db'
 import { saveCreate, saveUpdate, saveDelete, saveBatchCreates } from '@/utils/outbox'
@@ -8,6 +8,8 @@ import { pb } from '@/api/pocketbase'
 import PairPicker from '@/components/PairPicker.vue'
 import PlintPicker from '@/components/PlintPicker.vue'
 
+import { resolvePairContext } from '@/utils/resolve'
+
 const route = useRoute()
 const router = useRouter()
 const cableId = String(route.params.cableId)
@@ -15,15 +17,39 @@ const cableId = String(route.params.cableId)
 const cable = ref<any>(null)
 const objects = ref<any[]>([])
 const cores = ref<any[]>([])
+const allCores = ref<any[]>([])
 const pairLabels = ref<Record<string, string>>({})
 
-// === одиночное создание/редактирование ===
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
 const form = ref({ core_number: 1, from_pair: '', to_pair: '' })
 const saving = ref(false)
 
-// === batch-создание ===
+const fromPairLocation = ref('')
+const toPairLocation = ref('')
+
+async function resolvePairLocation(pairId: string): Promise<string> {
+  if (!pairId) return ''
+  try {
+    const ctx = await resolvePairContext(pairId)
+    if (!ctx) return ''
+    const parts: string[] = []
+    if (ctx.object?.name) parts.push(ctx.object.name)
+    if (ctx.cabinet?.name) parts.push(ctx.cabinet.name)
+    return parts.join(' / ')
+  } catch {
+    return ''
+  }
+}
+
+watch(() => form.value.from_pair, async (id) => {
+  fromPairLocation.value = await resolvePairLocation(id)
+}, { immediate: true })
+
+watch(() => form.value.to_pair, async (id) => {
+  toPairLocation.value = await resolvePairLocation(id)
+}, { immediate: true })
+
 const showBatchForm = ref(false)
 const batchSaving = ref(false)
 const batch = ref({
@@ -56,8 +82,7 @@ async function resolvePairLabel(pairId: string): Promise<string> {
   const rack = box ? await db.racks.get(box.rack) : null
   const rackNum = extractNumber(firstFilled(rack?.number, rack?.name))
   const boxNum = extractNumber(firstFilled(box?.number, box?.name))
-  const plintNum = parseInt(plint?.number, 10) || 0
-  const globalNum = plintNum * 10 + Number(pair.pair_number || 0)
+  const globalNum = Number(pair.pair_number || 0)
   return `${rackNum}.${boxNum}-${String(globalNum).padStart(2, '0')}`
 }
 
@@ -66,8 +91,8 @@ async function load() {
   objects.value = await db.objects.toArray()
   cores.value = await db.cores.where('cable').equals(cableId).toArray()
   cores.value.sort((a, b) => Number(a.core_number) - Number(b.core_number))
+  allCores.value = await db.cores.toArray()
 
-  // Сбрасываем редактирование, если запись исчезла.
   if (editingId.value) {
     const still = await db.cores.get(editingId.value)
     if (!still) { editingId.value = null; showForm.value = false }
@@ -89,7 +114,16 @@ function objectName(id: string): string {
   return objects.value.find(o => o.id === id)?.name || id || '—'
 }
 
-// === одиночное ===
+const occupiedPairs = computed(() => {
+  const set = new Set<string>()
+  for (const c of allCores.value) {
+    if (editingId.value && c.id === editingId.value) continue
+    if (c.from_pair) set.add(c.from_pair)
+    if (c.to_pair) set.add(c.to_pair)
+  }
+  return set
+})
+
 function cancelForm() { showForm.value = false; editingId.value = null }
 function openCreate() {
   const last = cores.value[cores.value.length - 1]
@@ -106,10 +140,27 @@ function openEdit(core: any) {
   editingId.value = core.id
   showForm.value = true
 }
+
 async function submit() {
   if (!form.value.core_number || form.value.core_number < 1) {
     alert('core_number должен быть положительным числом'); return
   }
+
+  const from = form.value.from_pair || ''
+  const to = form.value.to_pair || ''
+  if (from && occupiedPairs.value.has(from)) {
+    alert(`Пара «От» (${pairLabels.value[from] || from}) уже занята другой жилой.`)
+    return
+  }
+  if (to && occupiedPairs.value.has(to)) {
+    alert(`Пара «К» (${pairLabels.value[to] || to}) уже занята другой жилой.`)
+    return
+  }
+  if (from && to && from === to) {
+    alert('Пара «От» и «К» не могут совпадать.')
+    return
+  }
+
   saving.value = true
   try {
     const now = new Date().toISOString()
@@ -121,8 +172,8 @@ async function submit() {
     if (effectiveEditingId) {
       await saveUpdate('cores', effectiveEditingId, {
         core_number: form.value.core_number,
-        from_pair: form.value.from_pair || '',
-        to_pair: form.value.to_pair || '',
+        from_pair: from,
+        to_pair: to,
         updated: now,
       }, now)
     } else {
@@ -130,8 +181,8 @@ async function submit() {
       const record = {
         id, cable: cableId,
         core_number: form.value.core_number,
-        from_pair: form.value.from_pair || '',
-        to_pair: form.value.to_pair || '',
+        from_pair: from,
+        to_pair: to,
         created: now, updated: now,
       }
       await saveCreate('cores', record, {
@@ -147,6 +198,7 @@ async function submit() {
     alert(`Ошибка: ${e?.message || e}`)
   } finally { saving.value = false }
 }
+
 async function removeCore(core: any) {
   if (!isAdmin()) { alert('Удаление доступно только администратору'); return }
   if (!confirm(`Удалить жилу № ${core.core_number}?`)) return
@@ -188,10 +240,9 @@ function openBatchCreate() {
 
 const batchCount = computed(() => {
   if (!batch.value.from_plint || !fromPlintPairs.value.length) return 0
-  const fromNums = fromPlintPairs.value
+  return fromPlintPairs.value
     .filter(p => Number(p.pair_number) >= batch.value.from_start && Number(p.pair_number) <= batch.value.from_end)
-    .map(p => p.id)
-  return fromNums.length
+    .length
 })
 
 async function submitBatch() {
@@ -202,16 +253,17 @@ async function submitBatch() {
   if (!fromRange.length) { alert('В диапазоне «От» нет пар'); return }
 
   let toAssignments: Array<string | ''> = fromRange.map(() => '')
+  let toRange: any[] = []
 
   if (batch.value.to_plint) {
     const toRangeAll = toPlintPairs.value
     if (batch.value.to_start === batch.value.to_end) {
-      // одна пара на все жилы
       const target = toRangeAll.find(p => Number(p.pair_number) === batch.value.to_start)
       if (!target) { alert('Пара «К» не найдена'); return }
       toAssignments = fromRange.map(() => target.id)
+      toRange = [target]
     } else {
-      const toRange = toRangeAll.filter(
+      toRange = toRangeAll.filter(
         p => Number(p.pair_number) >= batch.value.to_start && Number(p.pair_number) <= batch.value.to_end
       )
       if (toRange.length !== fromRange.length) {
@@ -219,6 +271,29 @@ async function submitBatch() {
         return
       }
       toAssignments = toRange.map(p => p.id)
+    }
+  }
+
+  for (const p of fromRange) {
+    if (occupiedPairs.value.has(p.id)) {
+      alert(`Пара «От» (${await resolvePairLabel(p.id)}) уже занята другой жилой.`)
+      return
+    }
+  }
+  for (const p of toRange) {
+    if (occupiedPairs.value.has(p.id)) {
+      alert(`Пара «К» (${await resolvePairLabel(p.id)}) уже занята другой жилой.`)
+      return
+    }
+  }
+
+  if (batch.value.to_plint && batch.value.from_plint === batch.value.to_plint) {
+    const fromIds = new Set(fromRange.map(p => p.id))
+    for (const p of toRange) {
+      if (fromIds.has(p.id)) {
+        alert('Диапазоны «От» и «К» пересекаются на одном плинте.')
+        return
+      }
     }
   }
 
@@ -257,18 +332,31 @@ async function submitBatch() {
   }
 }
 
-// Авто-обновление пар при смене плинтов
-import { watch } from 'vue'
 watch(() => batch.value.from_plint, async () => {
-  batch.value.from_start = 0
-  batch.value.from_end = 0
-  await reloadFromPlintPairs()
+  // Не сбрасываем диапазон, если это первое восстановление из persist
+  // (пользователь мог не менять — не хотим терять его прошлый выбор).
+  if (fromPlintPairs.value.length === 0) {
+    await reloadFromPlintPairs()
+  } else {
+    batch.value.from_start = 0
+    batch.value.from_end = 0
+    await reloadFromPlintPairs()
+  }
 })
 watch(() => batch.value.to_plint, async () => {
-  batch.value.to_start = 0
-  batch.value.to_end = 0
-  await reloadToPlintPairs()
+  if (toPlintPairs.value.length === 0) {
+    await reloadToPlintPairs()
+  } else {
+    batch.value.to_start = 0
+    batch.value.to_end = 0
+    await reloadToPlintPairs()
+  }
 })
+
+function pairOptionLabel(p: any): string {
+  const num = String(p.pair_number).padStart(2, '0')
+  return occupiedPairs.value.has(p.id) ? `${num} — занята` : num
+}
 </script>
 
 <template>
@@ -288,18 +376,17 @@ watch(() => batch.value.to_plint, async () => {
       </div>
     </div>
 
-    <!-- одиночная форма -->
     <form v-if="showForm" class="core-form" @submit.prevent="submit">
       <label>№ жилы
         <input type="number" min="1" v-model.number="form.core_number" />
       </label>
       <div class="field">
-        <span class="lbl">От пары (этот конец)</span>
-        <PairPicker v-model="form.from_pair" :disabled="saving" persist-key="from" />
+        <span class="lbl">От пары{{ fromPairLocation ? ` (${fromPairLocation})` : '' }}</span>
+        <PairPicker v-model="form.from_pair" :disabled="saving" :disabled-pairs="occupiedPairs" persist-key="from" :restrict-to-cabinet="cable?.from_cabinet || undefined" />
       </div>
       <div class="field">
-        <span class="lbl">К паре (другой конец)</span>
-        <PairPicker v-model="form.to_pair" :disabled="saving" persist-key="to" />
+        <span class="lbl">К паре{{ toPairLocation ? ` (${toPairLocation})` : '' }}</span>
+        <PairPicker v-model="form.to_pair" :disabled="saving" :disabled-pairs="occupiedPairs" persist-key="to" :restrict-to-cabinet="cable?.to_cabinet || undefined" />
       </div>
       <div class="form-actions">
         <button type="submit" class="btn-primary" :disabled="saving">
@@ -309,7 +396,6 @@ watch(() => batch.value.to_plint, async () => {
       </div>
     </form>
 
-    <!-- batch форма -->
     <form v-if="showBatchForm" class="batch-form" @submit.prevent="submitBatch">
       <h4>Создать несколько жил</h4>
 
@@ -323,16 +409,22 @@ watch(() => batch.value.to_plint, async () => {
         <div class="range-row" v-if="fromPlintPairs.length">
           <label>с пары
             <select v-model.number="batch.from_start">
-              <option v-for="p in fromPlintPairs" :key="p.id" :value="Number(p.pair_number)">
-                {{ String(p.pair_number).padStart(2, '0') }}
-              </option>
+              <option
+                v-for="p in fromPlintPairs"
+                :key="p.id"
+                :value="Number(p.pair_number)"
+                :disabled="occupiedPairs.has(p.id)"
+              >{{ pairOptionLabel(p) }}</option>
             </select>
           </label>
           <label>по пару
             <select v-model.number="batch.from_end">
-              <option v-for="p in fromPlintPairs" :key="p.id" :value="Number(p.pair_number)">
-                {{ String(p.pair_number).padStart(2, '0') }}
-              </option>
+              <option
+                v-for="p in fromPlintPairs"
+                :key="p.id"
+                :value="Number(p.pair_number)"
+                :disabled="occupiedPairs.has(p.id)"
+              >{{ pairOptionLabel(p) }}</option>
             </select>
           </label>
         </div>
@@ -344,16 +436,22 @@ watch(() => batch.value.to_plint, async () => {
         <div class="range-row" v-if="toPlintPairs.length">
           <label>с пары
             <select v-model.number="batch.to_start">
-              <option v-for="p in toPlintPairs" :key="p.id" :value="Number(p.pair_number)">
-                {{ String(p.pair_number).padStart(2, '0') }}
-              </option>
+              <option
+                v-for="p in toPlintPairs"
+                :key="p.id"
+                :value="Number(p.pair_number)"
+                :disabled="occupiedPairs.has(p.id)"
+              >{{ pairOptionLabel(p) }}</option>
             </select>
           </label>
           <label>по пару
             <select v-model.number="batch.to_end">
-              <option v-for="p in toPlintPairs" :key="p.id" :value="Number(p.pair_number)">
-                {{ String(p.pair_number).padStart(2, '0') }}
-              </option>
+              <option
+                v-for="p in toPlintPairs"
+                :key="p.id"
+                :value="Number(p.pair_number)"
+                :disabled="occupiedPairs.has(p.id)"
+              >{{ pairOptionLabel(p) }}</option>
             </select>
           </label>
           <span class="hint-small">

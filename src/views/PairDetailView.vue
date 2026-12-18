@@ -16,7 +16,6 @@ const plintNumber = ref('')
 const lineName = ref('')
 const cableConnected = ref(false)
 
-// ---- cross connections ----
 const cross = useCross(pairId)
 const rowLabels = ref<Record<string, string>>({})
 const rowLineLabels = ref<Record<string, string>>({})
@@ -25,7 +24,17 @@ const sortedRows = computed(() =>
   [...cross.connections.value].sort((a, b) => (a.created || '').localeCompare(b.created || ''))
 )
 
-// списки для резолва
+// Жилы этой пары, уже занятые исходящими кроссами (from_pair === pairId).
+const usedWires = computed<Set<'A' | 'B'>>(() => {
+  const used = new Set<'A' | 'B'>()
+  for (const c of cross.connections.value) {
+    if (c.from_pair === pairId && (c.wire === 'A' || c.wire === 'B')) {
+      used.add(c.wire)
+    }
+  }
+  return used
+})
+
 const lines = ref<any[]>([])
 const faultTypes = ref<any[]>([])
 const cables = ref<any[]>([])
@@ -39,7 +48,6 @@ async function resolveRows() {
   const lineMap: Record<string, string> = {}
 
   for (const c of cross.connections.value) {
-    // Направление и контрагент
     if (c.from_pair === pairId) {
       if (c.to_pair) {
         const otherCtx = await resolvePairContext(c.to_pair)
@@ -60,7 +68,6 @@ async function resolveRows() {
       map[c.id] = '?'
     }
 
-    // Линия / неисправность
     if (c.fault) {
       const ft = faultTypes.value.find(x => x.id === c.fault)
       lineMap[c.id] = ft ? `Неисправность: ${ft.name}` : c.fault
@@ -129,9 +136,20 @@ const targetLabel = computed(() => {
   ].filter(Boolean).join(' / ')
 })
 
-// XOR: линия или неисправность
+// XOR линия/неисправность
 watch(() => form.value.lineId, (v) => { if (v) form.value.faultId = '' })
 watch(() => form.value.faultId, (v) => { if (v) form.value.lineId = '' })
+
+// Какие жилы можно выбрать в форме
+const availableWires = computed(() => {
+  const res: Array<{ value: 'A' | 'B' | 'both'; label: string; disabled: boolean }> = []
+  const aBusy = usedWires.value.has('A')
+  const bBusy = usedWires.value.has('B')
+  res.push({ value: 'both', label: 'Обе (A и B)', disabled: aBusy || bBusy })
+  res.push({ value: 'A', label: aBusy ? 'A — занята' : 'Только A', disabled: aBusy })
+  res.push({ value: 'B', label: bBusy ? 'B — занята' : 'Только B', disabled: bBusy })
+  return res
+})
 
 function resetCascade(level: 'object' | 'cabinet' | 'rack' | 'box' | 'plint') {
   if (level === 'object') form.value.tCabinetId = ''
@@ -162,20 +180,18 @@ function resetForm() {
 async function save() {
   const f = form.value
 
+  // === Блокировка занятых жил ===
+  const wiresToCheck: ('A' | 'B')[] = f.wire === 'both' ? ['A', 'B'] : [f.wire]
+  for (const w of wiresToCheck) {
+    if (usedWires.value.has(w)) {
+      alert(`Жила ${w} этой пары уже подключена. Сначала удалите существующее соединение.`)
+      return
+    }
+  }
+
   if (f.mode === 'pair') {
     if (!f.tPairId) { alert('Выберите пару для соединения (заполните каскад до конца).'); return }
     if (f.tPairId === pairId) { alert('Нельзя соединить пару с самой собой.'); return }
-
-    const wiresToCheck: ('A' | 'B')[] = f.wire === 'both' ? ['A', 'B'] : [f.wire]
-    for (const w of wiresToCheck) {
-      const dup = cross.connections.value.find((c: any) =>
-        c.from_pair === pairId && c.to_pair === f.tPairId && c.wire === w
-      )
-      if (dup) {
-        alert(`Соединение жилы ${w} с этой парой уже существует.`)
-        return
-      }
-    }
   }
   if (f.mode === 'cable' && !f.toCableId) {
     alert('Выберите кабельную линию.')
@@ -269,12 +285,15 @@ onMounted(async () => {
     <p class="meta">Линия: <strong>{{ lineName || '—' }}</strong></p>
     <p class="meta">Подключение кабеля: <strong>{{ cableConnected ? 'да' : 'нет' }}</strong></p>
     <p class="meta">ID пары: <code>{{ pair.id }}</code></p>
+    <p class="meta" v-if="usedWires.size">
+      Занятые жилы: <strong>{{ Array.from(usedWires).sort().join(', ') }}</strong>
+    </p>
 
     <div class="cross-block">
       <h3>Кроссовые соединения</h3>
       <p class="hint">
-        Каждая жила пары (A и B) хранится отдельной записью. Жила может идти
-        на другую пару (кросс), на кабельную линию или на оборудование.
+        Каждая жила пары (A и B) хранится отдельной записью. Одна жила — одно соединение.
+        Если жила уже подключена — сначала удалите старое соединение.
       </p>
 
       <table v-if="sortedRows.length">
@@ -315,9 +334,12 @@ onMounted(async () => {
           <label>
             Жила этой пары *
             <select v-model="form.wire">
-              <option value="both">Обе (A и B)</option>
-              <option value="A">Только A</option>
-              <option value="B">Только B</option>
+              <option
+                v-for="w in availableWires"
+                :key="w.value"
+                :value="w.value"
+                :disabled="w.disabled"
+              >{{ w.label }}</option>
             </select>
           </label>
           <label>

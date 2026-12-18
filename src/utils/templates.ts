@@ -141,3 +141,71 @@ export async function downloadSampleTemplate(): Promise<void> {
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
 }
+
+/** Генерирует пример шаблона обложки .xlsx с тегами. */
+export async function downloadSampleCover(): Promise<void> {
+  const ExcelJS = (await import('exceljs')).default
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('Обложка')
+  ws.pageSetup = {
+    paperSize: 9, orientation: 'portrait',
+    fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+    horizontalCentered: true,
+    margins: { top: 1, bottom: 1, left: 1, right: 1, header: 0.4, footer: 0.4 },
+  }
+  ws.getColumn('A').width = 80
+
+  let r = 4
+  const title = ws.getRow(r).getCell(1)
+  title.value = '<Заголовок>'
+  title.font = { bold: true, size: 22 }
+  title.alignment = { vertical: 'middle', horizontal: 'center' }
+  ws.getRow(r).height = 40
+  r += 3
+
+  const obj = ws.getRow(r).getCell(1)
+  obj.value = 'Объект: <Объект>'
+  obj.font = { size: 14 }
+  obj.alignment = { horizontal: 'center' }
+  r++
+
+  const cab = ws.getRow(r).getCell(1)
+  cab.value = 'Шкаф: <Шкаф>'
+  cab.font = { size: 14 }
+  cab.alignment = { horizontal: 'center' }
+  r++
+
+  const org = ws.getRow(r).getCell(1)
+  org.value = 'Организация: <Организация>'
+  org.font = { size: 14 }
+  org.alignment = { horizontal: 'center' }
+  r += 2
+
+  const dt = ws.getRow(r).getCell(1)
+  dt.value = 'Дата: <Дата>'
+  dt.font = { size: 12 }
+  dt.alignment = { horizontal: 'center' }
+  r++
+
+  const yr = ws.getRow(r).getCell(1)
+  yr.value = 'Год: <Год>'
+  yr.font = { size: 12 }
+  yr.alignment = { horizontal: 'center' }
+  r++
+
+  const user = ws.getRow(r).getCell(1)
+  user.value = 'Пользователь: <Пользователь>'
+  user.font = { size: 12 }
+  user.alignment = { horizontal: 'center' }
+
+  const buf = await wb.xlsx.writeBuffer()
+  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'sample_cover.xlsx'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}

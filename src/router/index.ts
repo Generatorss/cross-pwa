@@ -6,6 +6,7 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue') },
+	{ path: '/bootstrap', name: 'bootstrap', component: () => import('@/views/BootstrapView.vue') },
     { path: '/objects', name: 'objects', component: () => import('@/views/ObjectsView.vue') },
     { path: '/journal', name: 'journal', component: () => import('@/views/JournalView.vue') },
     
@@ -25,15 +26,24 @@ const router = createRouter({
     { path: '/lines', name: 'lines', component: () => import('@/views/LinesView.vue') },
     { path: '/fault-types', name: 'fault-types', component: () => import('@/views/FaultTypesView.vue') },
     
-	{ path: '/settings', redirect: '/settings/templates' },
-	{ path: '/settings/templates', name: 'settings-templates', component: () => import('@/views/TemplatesView.vue') },
+	{ path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
+	{ path: '/settings/templates', redirect: { path: '/settings', query: { tab: 'templates' } } },
+	
   ],
 })
 
-router.beforeEach((to) => {
-  if (to.name !== 'login' && !pb.authStore.isValid) {
-    return { name: 'login' }
+router.beforeEach(async (to) => {
+  if (pb.authStore.isValid) {
+    if (to.name === 'login' || to.name === 'bootstrap') return { name: 'objects' }
+    return true
   }
+  if (to.name === 'bootstrap') return true
+  try {
+    const res = await pb.send('/bootstrap/status', { method: 'GET' })
+    if (res?.needsBootstrap) return { name: 'bootstrap' }
+  } catch {}
+  if (to.name === 'login') return true
+  return { name: 'login' }
 })
 
 export default router

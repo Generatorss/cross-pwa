@@ -1,17 +1,13 @@
 import { ref } from 'vue'
 import { pb, pbUrlMissing } from '@/api/pocketbase'
-import { db } from '@/db'
+import { db, switchUserDatabase } from '@/db'
 import { countUnsynced } from '@/utils/outbox'
-import { switchUserDatabase } from '@/db'
 import { syncAll } from '@/sync/engine'
+import { getSetting, SETTING_KEYS } from '@/utils/settings'
 
-/**
- * Автосинхронизация: запуск при появлении сети, при возврате на вкладку,
- * по таймеру (если есть неотправленные изменения) и при попытке закрытия
- * страницы (best-effort: браузер не гарантирует завершение асинхронных запросов).
- */
-
-const AUTO_SYNC_INTERVAL_MS = 60_000
+const DEFAULT_AUTO_SYNC_INTERVAL_S = 60
+const MIN_AUTO_SYNC_INTERVAL_S = 5
+const MAX_AUTO_SYNC_INTERVAL_S = 3600
 const PENDING_POLL_MS = 10_000
 
 export const online = ref(navigator.onLine)
@@ -21,6 +17,8 @@ export const lastError = ref('')
 export const pendingCount = ref(0)
 
 let started = false
+let autoSyncTimerId: ReturnType<typeof setInterval> | null = null
+let currentIntervalS = DEFAULT_AUTO_SYNC_INTERVAL_S
 
 export async function refreshPending() {
   pendingCount.value = await countUnsynced()
@@ -56,13 +54,33 @@ async function autoSync(reason: string) {
   await runSync()
 }
 
+/** Читает интервал из настроек и пересоздаёт таймер. */
+export async function applyAutoSyncInterval(): Promise<void> {
+  try {
+    const raw = await getSetting(SETTING_KEYS.AUTO_SYNC_INTERVAL, String(DEFAULT_AUTO_SYNC_INTERVAL_S))
+    const parsed = parseInt(raw, 10)
+    currentIntervalS = parsed >= MIN_AUTO_SYNC_INTERVAL_S && parsed <= MAX_AUTO_SYNC_INTERVAL_S
+      ? parsed
+      : DEFAULT_AUTO_SYNC_INTERVAL_S
+  } catch {
+    currentIntervalS = DEFAULT_AUTO_SYNC_INTERVAL_S
+  }
+
+  if (autoSyncTimerId !== null) {
+    clearInterval(autoSyncTimerId)
+    autoSyncTimerId = null
+  }
+  if (started) {
+    autoSyncTimerId = setInterval(() => autoSync('interval'), currentIntervalS * 1000)
+  }
+}
+
 export function startAutoSync() {
   if (started) return
   started = true
 
   window.addEventListener('online', () => {
     online.value = true
-    // при восстановлении сети синхронизируем всегда — подтягиваем изменения с сервера
     runSync()
   })
   window.addEventListener('offline', () => {
@@ -77,12 +95,17 @@ export function startAutoSync() {
     autoSync('pagehide')
   })
 
-  setInterval(() => autoSync('interval'), AUTO_SYNC_INTERVAL_MS)
+  // Таймер авто-синка — с интервалом из настроек (пересоздаётся при смене).
+  applyAutoSyncInterval().catch(e => console.warn('[auto-sync] не удалось загрузить интервал', e))
+
   setInterval(refreshPending, PENDING_POLL_MS)
 
   pb.authStore.onChange(async () => {
     await switchUserDatabase(pb.authStore.model?.id || null)
-    if (pb.authStore.isValid) await runSync()
+    if (pb.authStore.isValid) {
+      await applyAutoSyncInterval()
+      await runSync()
+    }
   })
 
   refreshPending()

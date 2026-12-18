@@ -1,39 +1,27 @@
 import { db } from '@/db'
 import { boxShortLabel } from './journalData'
 
-export interface LegendBoxPart {
-  label: string   // "0.1"
-  range: string   // "20-49"
-}
-
-export interface LegendEntry {
-  sourceRange: string    // "00-29"
+export interface LegendLink {
+  sourceStart: number
+  sourceEnd: number
+  targetStart: number
+  targetEnd: number
+  objectId: string
   objectName: string
+  cabinetId: string
   cabinetName: string
-  boxes: LegendBoxPart[]
+  boxId: string
+  boxLabel: string
 }
 
-export function compressRanges(nums: number[]): string {
-  const sorted = [...new Set(nums)].sort((a, b) => a - b)
-  if (!sorted.length) return ''
-  const parts: string[] = []
-  let start = sorted[0], end = sorted[0]
-  for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i] === end + 1) end = sorted[i]
-    else { parts.push(fmtRange(start, end)); start = end = sorted[i] }
-  }
-  parts.push(fmtRange(start, end))
-  return parts.join(', ')
-}
-
-function fmtRange(start: number, end: number): string {
+export function fmtRange(start: number, end: number): string {
   const a = String(start).padStart(2, '0')
   if (start === end) return a
   const b = String(end).padStart(2, '0')
   return `${a}-${b}`
 }
 
-export async function buildLegendEntries(boxId: string): Promise<LegendEntry[]> {
+export async function buildLegendLinks(boxId: string): Promise<LegendLink[]> {
   const plints: any[] = await db.plints.where('box').equals(boxId).toArray()
   const plintIds = plints.map(p => p.id)
   const pairs: any[] = plintIds.length ? await db.pairs.where('plint').anyOf(plintIds).toArray() : []
@@ -41,9 +29,8 @@ export async function buildLegendEntries(boxId: string): Promise<LegendEntry[]> 
   if (!pairIds.length) return []
 
   const pairIdSet = new Set<string>(pairIds)
-  const plintNumById = new Map<string, number>(plints.map(p => [p.id, parseInt(p.number, 10) || 0]))
   const pairNumById = new Map<string, number>(
-    pairs.map(p => [p.id, (plintNumById.get(p.plint) ?? 0) * 10 + (Number(p.pair_number) || 0)])
+    pairs.map(p => [p.id, Number(p.pair_number) || 0])
   )
 
   const coresByFrom: any[] = await db.cores.where('from_pair').anyOf(pairIds).toArray()
@@ -52,7 +39,7 @@ export async function buildLegendEntries(boxId: string): Promise<LegendEntry[]> 
   for (const c of [...coresByFrom, ...coresByTo]) coreMap.set(c.id, c)
   const cores = Array.from(coreMap.values())
 
-  // Dedupe by (sourceNum, targetPairId)
+  // Dedupe by (sourceNum, targetPairId) — две жилы одной пары кабеля схлопываются в одну запись
   const connMap = new Map<string, { sourceNum: number; targetPairId: string }>()
   for (const c of cores) {
     let srcPairId: string | null = null
@@ -71,7 +58,6 @@ export async function buildLegendEntries(boxId: string): Promise<LegendEntry[]> 
   }
   if (!connMap.size) return []
 
-  // Resolve targets
   const targetPairIds = Array.from(new Set(Array.from(connMap.values()).map(c => c.targetPairId)))
   const targetPairs: any[] = await db.pairs.where('id').anyOf(targetPairIds).toArray()
   const targetPairById = new Map<string, any>(targetPairs.map(p => [p.id, p]))
@@ -96,7 +82,7 @@ export async function buildLegendEntries(boxId: string): Promise<LegendEntry[]> 
   const targetObjects: any[] = await db.objects.where('id').anyOf(targetObjectIds).toArray()
   const targetObjectById = new Map<string, any>(targetObjects.map(o => [o.id, o]))
 
-  interface ConnDetail {
+  interface Conn {
     sourceNum: number
     targetNum: number
     targetBoxId: string
@@ -106,7 +92,7 @@ export async function buildLegendEntries(boxId: string): Promise<LegendEntry[]> 
     targetCabinetId: string
     targetCabinetName: string
   }
-  const connDetails: ConnDetail[] = []
+  const conns: Conn[] = []
   for (const c of connMap.values()) {
     const tp = targetPairById.get(c.targetPairId)
     if (!tp) continue
@@ -121,15 +107,13 @@ export async function buildLegendEntries(boxId: string): Promise<LegendEntry[]> 
     const object = targetObjectById.get(cabinet.object)
     if (!object) continue
 
-    const plintNum = parseInt(plint.number, 10) || 0
-    const targetNum = plintNum * 10 + (Number(tp.pair_number) || 0)
-    const label = boxShortLabel(rack, box)
+    const targetNum = Number(tp.pair_number) || 0
 
-    connDetails.push({
+    conns.push({
       sourceNum: c.sourceNum,
       targetNum,
       targetBoxId: box.id,
-      targetBoxLabel: label,
+      targetBoxLabel: boxShortLabel(rack, box),
       targetObjectId: object.id,
       targetObjectName: object.name || '?',
       targetCabinetId: cabinet.id,
@@ -137,49 +121,66 @@ export async function buildLegendEntries(boxId: string): Promise<LegendEntry[]> 
     })
   }
 
-  // Group by (object, cabinet)
-  const groupMap = new Map<string, ConnDetail[]>()
-  for (const c of connDetails) {
-    const key = `${c.targetObjectId}|${c.targetCabinetId}`
+  // Группировка по (объект, шкаф, бокс назначения)
+  const groupMap = new Map<string, Conn[]>()
+  for (const c of conns) {
+    const key = `${c.targetObjectId}|${c.targetCabinetId}|${c.targetBoxId}`
     const list = groupMap.get(key) || []
     list.push(c)
     groupMap.set(key, list)
   }
 
-  const entries: LegendEntry[] = []
-  for (const conns of groupMap.values()) {
-    const sourceRange = compressRanges(conns.map(c => c.sourceNum))
+  const links: LegendLink[] = []
 
-    const boxMap = new Map<string, { label: string; nums: number[] }>()
-    for (const c of conns) {
-      if (!boxMap.has(c.targetBoxId)) boxMap.set(c.targetBoxId, { label: c.targetBoxLabel, nums: [] })
-      boxMap.get(c.targetBoxId)!.nums.push(c.targetNum)
+  for (const list of groupMap.values()) {
+    list.sort((a, b) => a.sourceNum - b.sourceNum || a.targetNum - b.targetNum)
+
+    // Разбиение на непрерывные куски: source+1 ↔ target+1
+    let i = 0
+    while (i < list.length) {
+      let j = i
+      while (
+        j + 1 < list.length &&
+        list[j + 1].sourceNum === list[j].sourceNum + 1 &&
+        list[j + 1].targetNum === list[j].targetNum + 1
+      ) {
+        j++
+      }
+      const first = list[i]
+      const last = list[j]
+      links.push({
+        sourceStart: first.sourceNum,
+        sourceEnd: last.sourceNum,
+        targetStart: first.targetNum,
+        targetEnd: last.targetNum,
+        objectId: first.targetObjectId,
+        objectName: first.targetObjectName,
+        cabinetId: first.targetCabinetId,
+        cabinetName: first.targetCabinetName,
+        boxId: first.targetBoxId,
+        boxLabel: first.targetBoxLabel,
+      })
+      i = j + 1
     }
-    const boxes: LegendBoxPart[] = Array.from(boxMap.values())
-      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))
-      .map(b => ({ label: b.label, range: compressRanges(b.nums) }))
-
-    entries.push({
-      sourceRange,
-      objectName: conns[0].targetObjectName,
-      cabinetName: conns[0].targetCabinetName,
-      boxes,
-    })
   }
 
-  // Sort entries by source range start
-  entries.sort((a, b) => {
-    const aStart = parseInt(a.sourceRange.split(/[-,]/)[0], 10) || 0
-    const bStart = parseInt(b.sourceRange.split(/[-,]/)[0], 10) || 0
-    return aStart - bStart
-  })
+  links.sort((a, b) =>
+    a.sourceStart - b.sourceStart ||
+    a.objectName.localeCompare(b.objectName) ||
+    a.cabinetName.localeCompare(b.cabinetName) ||
+    a.boxLabel.localeCompare(b.boxLabel, undefined, { numeric: true })
+  )
 
-  return entries
+  return links
 }
 
-export function formatLegendEntries(entries: LegendEntry[], arrow = '→'): string {
-  return entries.map(e => {
-    const boxes = e.boxes.map(b => `Бокс ${b.label} (${b.range})`).join(', ')
-    return `${e.sourceRange} ${arrow} ${e.objectName}, ${e.cabinetName}, ${boxes};`
-  }).join(' ')
+export function formatLegendLinks(links: LegendLink[], arrow = '→'): string {
+  if (!links.length) return ''
+  return links
+    .map(l => {
+      const src = fmtRange(l.sourceStart, l.sourceEnd)
+      const dst = fmtRange(l.targetStart, l.targetEnd)
+      return `${src} ${arrow} ${l.objectName}, ${l.cabinetName}, Бокс ${l.boxLabel} (${dst});`
+    })
+    .join(' ')
 }

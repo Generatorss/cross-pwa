@@ -66,7 +66,6 @@ function applySnap(
 ) {
   const cell = row.getCell(snap.col)
   if (pair === null) {
-    // Пустая ячейка в блоке, где пар меньше 25 — очищаем от тегов
     cell.value = ''
   } else {
     cell.value = replaceTags(snap.value, pair, headerText, legendText)
@@ -124,7 +123,7 @@ function applyVertical(
       const row = ws.getRow(tplRowNum + j)
       const pair = blockPairs[j]
       for (const c of snap.cells) applySnap(row, c, pair, headerText, legendText)
-      row.height = snap.height
+      if (snap.height !== undefined) row.height = snap.height
     }
   }
 }
@@ -157,17 +156,13 @@ function applyHorizontal(
       const pair = blockPairs[i] || null
       applySnap(row, c, pair, headerText, legendText)
     }
-    row.height = snap.height
+    if (snap.height !== undefined) row.height = snap.height
   }
 }
 
 /**
- * Применяет шаблон к листу.
- * Поддерживает два формата:
- *  - горизонтальный: одна строка с тегами, 4 блока в колонках (A/B/C, E/F/G, I/J/K, M/N/O).
- *    Блок 0 → пары 0–24, блок 1 → 25–49, блок 2 → 50–74, блок 3 → 75–99.
- *  - вертикальный: 4 строки-образца, каждая — свой блок.
- * Также заменяет <ЗаголовокБокса> и <Легенда> во всех ячейках.
+ * Применяет шаблон к листу страницы бокса.
+ * Поддерживает горизонтальный (одна строка-образец, 4 блока в колонках) и вертикальный (4 строки-образца) форматы.
  */
 export function applyTemplateToWorksheet(
   ws: ExcelJS.Worksheet,
@@ -175,8 +170,7 @@ export function applyTemplateToWorksheet(
   headerText: string,
   legendText: string
 ): void {
-  // 1. Заголовок и легенда — во всех ячейках
-    // 1. Заголовок и легенда — во всех ячейках. Если оба тега в одной ячейке — rich text (жирный заголовок + обычная легенда).
+  // Заголовок + легенда (если оба в одной ячейке — rich text)
   for (let r = 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r)
     row.eachCell({ includeEmpty: false }, cell => {
@@ -208,13 +202,11 @@ export function applyTemplateToWorksheet(
     })
   }
 
-  // 2. Найти строки-образцы
   const templateRowNums = findTemplateRows(ws)
   if (templateRowNums.length === 0) {
     throw new Error('В шаблоне не найдены строки-образцы (теги <НазваниеЛинии>, <№>, <Адрес>)')
   }
 
-  // 3. Горизонтальный или вертикальный?
   if (templateRowNums.length === 1) {
     const groups = getGroupsInRow(ws, templateRowNums[0])
     if (groups.length > 1) {
@@ -226,6 +218,7 @@ export function applyTemplateToWorksheet(
   applyVertical(ws, data, templateRowNums, headerText, legendText)
 }
 
+/** Клонирует worksheet (стили, merge, pageSetup) в новую книгу. */
 export function cloneWorksheet(
   wb: ExcelJS.Workbook,
   source: ExcelJS.Worksheet,
@@ -262,4 +255,35 @@ export function cloneWorksheet(
   }
 
   return dst
+}
+
+// === Обложка ===
+
+export interface CoverContext {
+  title: string
+  objectName: string
+  cabinetName: string
+  organization: string
+  dateStr: string
+  year: string
+  userEmail: string
+}
+
+/** Применяет шаблон обложки: заменяет теги <Заголовок>, <Объект>, <Шкаф>, <Организация>, <Дата>, <Год>, <Пользователь>. */
+export function applyCoverTemplate(ws: ExcelJS.Worksheet, ctx: CoverContext): void {
+  for (let r = 1; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r)
+    row.eachCell({ includeEmpty: false }, cell => {
+      if (typeof cell.value !== 'string') return
+      if (!/<[А-Яа-яA-Za-z0-9_]+>/.test(cell.value)) return
+      cell.value = cell.value
+        .replace(/<Заголовок>/g, ctx.title)
+        .replace(/<Объект>/g, ctx.objectName)
+        .replace(/<Шкаф>/g, ctx.cabinetName)
+        .replace(/<Организация>/g, ctx.organization)
+        .replace(/<Дата>/g, ctx.dateStr)
+        .replace(/<Год>/g, ctx.year)
+        .replace(/<Пользователь>/g, ctx.userEmail)
+    })
+  }
 }

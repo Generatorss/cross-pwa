@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { db } from '@/db'
 import { saveCreate, saveUpdate, saveDelete } from '@/utils/outbox'
@@ -8,21 +8,40 @@ import { pb } from '@/api/pocketbase'
 
 const router = useRouter()
 const cables = ref<any[]>([])
+const cabinets = ref<any[]>([])
 const objects = ref<any[]>([])
+const coresCountByCable = ref<Record<string, number>>({})
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
-const form = ref({ name: '', from_object: '', to_object: '' })
+const form = ref({ name: '', from_cabinet: '', to_cabinet: '' })
 const saving = ref(false)
 
 const isAdmin = () => pb.authStore.model?.role === 'admin'
 const canEdit = () => ['admin', 'editor'].includes(pb.authStore.model?.role || '')
 
+const cabinetOptions = computed(() => {
+  const objById = new Map(objects.value.map((o: any) => [o.id, o]))
+  return [...cabinets.value]
+    .map((c: any) => ({
+      id: c.id,
+      label: `${objById.get(c.object)?.name || '?'} / ${c.name || c.id}`,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))
+})
+
 async function load() {
   cables.value = await db.cables.toArray()
   cables.value.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+  cabinets.value = await db.cabinets.toArray()
   objects.value = await db.objects.toArray()
 
-  // Если редактируемый кабель исчез (удалён или синхронизация удалила) — сбрасываем форму.
+  const allCores = await db.cores.toArray()
+  const counts: Record<string, number> = {}
+  for (const c of allCores) {
+    if (c.cable) counts[c.cable] = (counts[c.cable] || 0) + 1
+  }
+  coresCountByCable.value = counts
+
   if (editingId.value) {
     const stillExists = await db.cables.get(editingId.value)
     if (!stillExists) {
@@ -34,8 +53,12 @@ async function load() {
 
 onMounted(load)
 
-function objectName(id: string): string {
-  return objects.value.find(o => o.id === id)?.name || id || '—'
+function cabinetLabel(id: string): string {
+  if (!id) return '—'
+  const cab = cabinets.value.find((c: any) => c.id === id)
+  if (!cab) return '—'
+  const obj = objects.value.find((o: any) => o.id === cab.object)
+  return `${obj?.name || '?'} / ${cab.name || cab.id}`
 }
 
 function cancelForm() {
@@ -45,7 +68,7 @@ function cancelForm() {
 
 function openCreate() {
   editingId.value = null
-  form.value = { name: '', from_object: '', to_object: '' }
+  form.value = { name: '', from_cabinet: '', to_cabinet: '' }
   showForm.value = true
 }
 
@@ -53,19 +76,38 @@ function openEdit(cable: any) {
   editingId.value = cable.id
   form.value = {
     name: cable.name || '',
-    from_object: cable.from_object || '',
-    to_object: cable.to_object || '',
+    from_cabinet: cable.from_cabinet || '',
+    to_cabinet: cable.to_cabinet || '',
   }
   showForm.value = true
 }
 
+async function resolveObjectsFromCabinets(): Promise<{ from_object: string; to_object: string }> {
+  let from_object = ''
+  let to_object = ''
+  if (form.value.from_cabinet) {
+    const c = await db.cabinets.get(form.value.from_cabinet)
+    from_object = c?.object || ''
+  }
+  if (form.value.to_cabinet) {
+    const c = await db.cabinets.get(form.value.to_cabinet)
+    to_object = c?.object || ''
+  }
+  return { from_object, to_object }
+}
+
 async function submit() {
   if (!form.value.name.trim()) { alert('Введите название кабеля'); return }
+  if (form.value.from_cabinet && form.value.to_cabinet && form.value.from_cabinet === form.value.to_cabinet) {
+    alert('Начальный и конечный шкаф не могут совпадать.')
+    return
+  }
+
   saving.value = true
   try {
     const now = new Date().toISOString()
+    const { from_object, to_object } = await resolveObjectsFromCabinets()
 
-    // Защита: если editingId указывает на несуществующую запись — сохраняем как новую.
     let effectiveEditingId: string | null = editingId.value
     if (effectiveEditingId) {
       const exists = await db.cables.get(effectiveEditingId)
@@ -75,8 +117,10 @@ async function submit() {
     if (effectiveEditingId) {
       const patch = {
         name: form.value.name.trim(),
-        from_object: form.value.from_object || '',
-        to_object: form.value.to_object || '',
+        from_cabinet: form.value.from_cabinet || '',
+        to_cabinet: form.value.to_cabinet || '',
+        from_object,
+        to_object,
         updated: now,
       }
       await saveUpdate('cables', effectiveEditingId, patch, now)
@@ -85,14 +129,18 @@ async function submit() {
       const record = {
         id,
         name: form.value.name.trim(),
-        from_object: form.value.from_object || '',
-        to_object: form.value.to_object || '',
+        from_cabinet: form.value.from_cabinet || '',
+        to_cabinet: form.value.to_cabinet || '',
+        from_object,
+        to_object,
         created: now,
         updated: now,
       }
       await saveCreate('cables', record, {
         id,
         name: record.name,
+        from_cabinet: record.from_cabinet,
+        to_cabinet: record.to_cabinet,
         from_object: record.from_object,
         to_object: record.to_object,
       }, now)
@@ -108,11 +156,27 @@ async function submit() {
 
 async function remove(cable: any) {
   if (!isAdmin()) { alert('Удаление доступно только администратору'); return }
-  if (!confirm(`Удалить кабель «${cable.name}»?`)) return
-  await saveDelete('cables', cable.id)
-  // Если удалили тот кабель, что сейчас редактируется — закрываем форму.
-  if (editingId.value === cable.id) cancelForm()
-  await load()
+
+  const coresCount = coresCountByCable.value[cable.id] || 0
+  const msg = coresCount
+    ? `Удалить кабель «${cable.name}»?\n\nУ него ${coresCount} жил(а) — они тоже будут удалены.`
+    : `Удалить кабель «${cable.name}»?`
+  if (!confirm(msg)) return
+
+  try {
+    if (coresCount > 0) {
+      const cores = await db.cores.where('cable').equals(cable.id).toArray()
+      for (const c of cores) {
+        await saveDelete('cores', c.id)
+      }
+    }
+    await saveDelete('cables', cable.id)
+    if (editingId.value === cable.id) cancelForm()
+    await load()
+  } catch (e: any) {
+    alert(`Ошибка удаления: ${e?.message || e}`)
+    console.error(e)
+  }
 }
 
 function openCable(id: string) {
@@ -131,13 +195,13 @@ function openCable(id: string) {
 
     <form v-if="showForm" class="create-form" @submit.prevent="submit">
       <input v-model="form.name" placeholder="Название кабельной линии" />
-      <select v-model="form.from_object">
-        <option value="">От объекта…</option>
-        <option v-for="o in objects" :key="o.id" :value="o.id">{{ o.name || o.id }}</option>
+      <select v-model="form.from_cabinet">
+        <option value="">От шкафа…</option>
+        <option v-for="c in cabinetOptions" :key="c.id" :value="c.id">{{ c.label }}</option>
       </select>
-      <select v-model="form.to_object">
-        <option value="">До объекта…</option>
-        <option v-for="o in objects" :key="o.id" :value="o.id">{{ o.name || o.id }}</option>
+      <select v-model="form.to_cabinet">
+        <option value="">До шкафа…</option>
+        <option v-for="c in cabinetOptions" :key="c.id" :value="c.id">{{ c.label }}</option>
       </select>
       <button type="submit" class="btn-primary" :disabled="saving">
         {{ saving ? 'Сохранение…' : editingId ? 'Сохранить' : 'Создать' }}
@@ -148,13 +212,20 @@ function openCable(id: string) {
 
     <table v-else class="cables-table">
       <thead>
-        <tr><th>Название</th><th>От объекта</th><th>До объекта</th><th></th></tr>
+        <tr>
+          <th>Название</th>
+          <th>От шкафа</th>
+          <th>До шкафа</th>
+          <th>Жил</th>
+          <th></th>
+        </tr>
       </thead>
       <tbody>
         <tr v-for="c in cables" :key="c.id">
           <td><a @click.prevent="openCable(c.id)" href="#">{{ c.name || c.id }}</a></td>
-          <td>{{ objectName(c.from_object) }}</td>
-          <td>{{ objectName(c.to_object) }}</td>
+          <td>{{ cabinetLabel(c.from_cabinet) }}</td>
+          <td>{{ cabinetLabel(c.to_cabinet) }}</td>
+          <td class="cores-count">{{ coresCountByCable[c.id] || 0 }}</td>
           <td class="actions">
             <button v-if="canEdit()" class="btn-link" @click="openEdit(c)">Изменить</button>
             <button v-if="isAdmin()" class="btn-link danger" @click="remove(c)">Удалить</button>
@@ -169,7 +240,7 @@ function openCable(id: string) {
 .cables-view { display: flex; flex-direction: column; gap: 1rem; }
 .head { display: flex; justify-content: space-between; align-items: center; }
 .create-form { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem; background: #f8fafc; border-radius: 8px; }
-.create-form input, .create-form select { padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; }
+.create-form input, .create-form select { padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; min-width: 200px; }
 .btn-primary { padding: 0.45rem 0.9rem; background: #1e40af; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
 .btn-primary:disabled { opacity: 0.5; cursor: wait; }
 .btn-link { background: none; border: none; cursor: pointer; color: #1e40af; margin-left: 0.5rem; }
@@ -179,6 +250,7 @@ function openCable(id: string) {
 .cables-table th { background: #f1f5f9; font-weight: 600; font-size: 0.85rem; }
 .cables-table a { color: #1e40af; text-decoration: none; }
 .cables-table a:hover { text-decoration: underline; }
+.cores-count { text-align: center; color: #64748b; font-variant-numeric: tabular-nums; }
 .actions { text-align: right; }
 .empty { color: #64748b; }
 </style>

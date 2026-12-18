@@ -96,8 +96,6 @@ async function pushOne(item: OutboxItem): Promise<'synced' | 'failed' | 'conflic
         await markSynced(item, created)
         return 'synced'
       } catch (error: any) {
-        // If the request timed out after the server committed it, retry by stable record ID.
-        // The deterministic PocketBase record ID makes create retries idempotent.
         if (error?.status === 400 || error?.status === 409) {
           const existing = await getRemote(item.collection, item.recordId)
           if (existing && samePayload(existing, item.payload)) {
@@ -120,7 +118,6 @@ async function pushOne(item: OutboxItem): Promise<'synced' | 'failed' | 'conflic
         return 'conflicted'
       }
       if (item.baseUpdated && remote.updated !== item.baseUpdated) {
-        // An identical remote payload means a previous attempt committed but its ack was lost.
         if (samePayload(remote, item.payload)) {
           await markSynced(item, remote)
           return 'synced'
@@ -146,7 +143,6 @@ async function pushOne(item: OutboxItem): Promise<'synced' | 'failed' | 'conflic
     await markAttempt(item, new Error(`Неизвестная операция: ${(item as any).operation}`), 'failed')
     return 'failed'
   } catch (error: any) {
-    // Permission and validation errors will not become successful by retrying unchanged data.
     const permanent = error?.status === 403 || error?.status === 401 || error?.status === 400
     await markAttempt(item, error, permanent ? 'failed' : 'pending')
     console.error(`push failed [${item.collection}/${item.operation}]`, error, item)
@@ -159,7 +155,6 @@ export async function pushOutbox(): Promise<SyncResult> {
   let synced = 0
   let retryableFailed = 0
 
-  // Keep insertion order: parent records are queued before their children.
   for (const item of pending) {
     await db.outbox.update(item.id!, { status: 'processing', lastAttemptAt: new Date().toISOString() })
     const result = await pushOne({ ...item, status: 'processing' })
@@ -200,7 +195,6 @@ export async function pullChanges(collection: string, checkpointKey: string): Pr
             lastError: 'Конфликт обнаружен при загрузке: серверная запись изменилась.',
           })
         }
-        // Never overwrite local pending/failed/conflicted work with a server snapshot.
         continue
       }
       await tbl.put({ ...record, _serverUpdated: record.updated || null })
@@ -220,8 +214,7 @@ export async function pullChanges(collection: string, checkpointKey: string): Pr
 
 /**
  * Журнал изменений — append-only. Обычная полная сверка с удалением
- * локальных сирот здесь недопустима: запись, которая ещё не уехала на
- * сервер, не должна пропасть при следующем pull. Только upsert, без delete.
+ * локальных сирот здесь недопустима. Только upsert, без delete.
  */
 export async function pullChangeLog(): Promise<number> {
   const serverRecords = await pb.collection('change_log').getFullList()
@@ -231,10 +224,8 @@ export async function pullChangeLog(): Promise<number> {
   )
   await db.transaction('rw', db.changeLog, async () => {
     for (const record of serverRecords) {
-      // Не трогаем локальные записи, у которых ещё висит операция синхронизации.
       if (queuedIds.has(record.id)) continue
       const existing = await db.changeLog.get(record.id)
-      // Append-only: если уже есть — не перезаписываем.
       if (existing) continue
       await db.changeLog.put(record as any)
     }
@@ -252,6 +243,7 @@ const COLLECTIONS = [
   'objects', 'cabinets', 'racks', 'boxes', 'plints', 'pairs',
   'cables', 'cores', 'cross_connections', 'local_equipment',
   'lines', 'fault_types', 'faults',
+  'settings',
 ] as const
 
 export async function syncAll(): Promise<{ pushed: number; pulled: number; failed: number; conflicted: number }> {
@@ -265,7 +257,6 @@ export async function syncAll(): Promise<{ pushed: number; pulled: number; faile
       throw new Error('Требуется авторизация')
     }
 
-    // Recover operations left in processing if the previous page/session was interrupted.
     await db.outbox.where('status').equals('processing').modify({ status: 'pending' })
     const pushResult = await pushOutbox()
     let pulled = 0
@@ -279,7 +270,6 @@ export async function syncAll(): Promise<{ pushed: number; pulled: number; faile
       }
     }
 
-    // Журнал изменений — отдельно, append-only, без сверки с удалением.
     try {
       pulled += await pullChangeLog()
     } catch (error) {
@@ -305,10 +295,6 @@ export async function listSyncIssues(): Promise<OutboxItem[]> {
   return [...conflicted, ...failed, ...retrying].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 }
 
-/**
- * Resolve a conflict explicitly. No local or remote version is discarded
- * without a deliberate user choice.
- */
 export async function resolveSyncIssue(
   outboxId: number,
   choice: 'accept-server' | 'keep-local' | 'retry'

@@ -120,13 +120,10 @@ export async function buildBoxData(boxId: string): Promise<JournalBoxData | null
     ? await db.pairs.where('plint').anyOf(plintIds).toArray()
     : []
 
-  const plintNumById = new Map<string, number>(plints.map(p => [p.id, parseInt(p.number, 10) || 0]))
-
   const pairNumById = new Map<string, number>()
-  for (const p of pairs) {
-    const plintNum = plintNumById.get(p.plint) ?? 0
-    pairNumById.set(p.id, plintNum * 10 + Number(p.pair_number || 0))
-  }
+	for (const p of pairs) {
+		pairNumById.set(p.id, Number(p.pair_number || 0))
+	}
 
   const pairIds = pairs.map(p => p.id)
   const ccs: any[] = pairIds.length
