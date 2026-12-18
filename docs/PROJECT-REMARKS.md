@@ -49,3 +49,11 @@
 8. **[ИСПРАВЛЕНО 18.12.2026] Рассинхрон миграций между репозиторием и ВМ.**
 
    В каталоге проекта отсутствовали 10 миграций, уже применённых на ВМ: `1796821981_change_log.js`, `1797226368_cross_connections_v2.js`, `1797252288_cores_v2.js`, `1797340344_change_log_user_email.js`, `1797418459_templates.js`, `1797425874_settings.js`, `1797576403_cables_cabinets.js`, `1797578024_updated_users.js`, `1797578089_updated_users.js`, `1797578465_users_rules.js`. Все они скопированы в `pb_migrations` без изменений и сверены по SHA-256 с серверными файлами. В репозитории теперь 18 миграций; синтаксис проверен `scripts/check-migrations.mjs`.
+
+9. **[ИСПРАВЛЕНО 18.12.2026] Двойной номер плинта в адресе пары.**
+
+   В `journalData.ts` функция `pairAddress` вычисляла номер как `plint.number * 10 + pair.pair_number`, хотя `pairs.pair_number` уже сквозной по боксу (в данных ВМ 0–49 для пяти плинтов). Для пары с `pair_number = 10` адрес получался `1.0-20` вместо `1.0-10`.
+
+   Исправление: `pairAddress` использует `pair.pair_number` напрямую. Остальные места уже работали со сквозным номером: создание в `usePlints.ts`, `PairPicker`, `PairsView`, `PairDetailView`, `CableDetailView`, `auditResolve`, `journalLegend`, `journalXlsx`, `journalTemplate`, `journalPdf`. `PROJECT-RULES.md` обновлён: `pair_number` — сквозной по боксу `00–99`; физическая нумерация контактов плинта `0–9` остаётся локальной меткой `pairs.label`.
+
+   Проверка: синтетический прогон `downloadCabinetJournal` с кроссировкой на пару `pair_number = 10` сформировал листы `Бокс 0.0` и `Бокс 1.0`; в ячейке адреса получено `1.0-10`. `npm run build` проходит.

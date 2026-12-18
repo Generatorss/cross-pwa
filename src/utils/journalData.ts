@@ -29,15 +29,14 @@ async function pairAddress(pairId: string): Promise<string> {
   if (!pairId) return ''
   const pair: any = await db.pairs.get(pairId)
   if (!pair) return `?${pairId.slice(-4)}`
+  const pairNum = Number(pair.pair_number ?? 0)
   const plint: any = await db.plints.get(pair.plint)
-  if (!plint) return fmtPair(Number(pair.pair_number ?? 0))
+  if (!plint) return fmtPair(pairNum)
   const box: any = await db.boxes.get(plint.box)
-  if (!box) return fmtPair(Number(pair.pair_number ?? 0))
+  if (!box) return fmtPair(pairNum)
   const rack: any = await db.racks.get(box.rack)
-  if (!rack) return fmtPair(Number(pair.pair_number ?? 0))
-  const plintNum = parseInt(plint.number, 10) || 0
-  const boxPairNum = plintNum * 10 + Number(pair.pair_number || 0)
-  return `${boxShortLabel(rack, box)}-${fmtPair(boxPairNum)}`
+  if (!rack) return fmtPair(pairNum)
+  return `${boxShortLabel(rack, box)}-${fmtPair(pairNum)}`
 }
 
 async function loadCaches() {
