@@ -3,6 +3,7 @@
 import { db } from '@/db'
 import { pb } from '@/api/pocketbase'
 import { ref, onMounted, computed, watch } from 'vue'
+import { boxShortLabel } from '@/utils/labels'
 // ...
 
 watch(() => props.restrictToCabinet, async (newCab) => {
@@ -88,26 +89,12 @@ function persistPath() {
   })
 }
 
-function extractNumber(v: any): string {
-  if (v === null || v === undefined || v === '') return '?'
-  const s = String(v)
-  const m = s.match(/(\d+)\s*$/)
-  return m ? m[1] : s
-}
-
-function firstFilled(...values: any[]): any {
-  for (const v of values) { if (v !== null && v !== undefined && v !== '') return v }
-  return null
-}
-
 function pairLabel(pair: any): string {
   const plint = plints.value.find(p => p.id === pair.plint)
   const box = boxes.value.find(b => b.id === plint?.box)
   const rack = racks.value.find(r => r.id === box?.rack)
-  const rackNum = extractNumber(firstFilled(rack?.number, rack?.name))
-  const boxNum = extractNumber(firstFilled(box?.number, box?.name))
   const globalNum = Number(pair.pair_number || 0)
-  return `${rackNum}.${boxNum}-${String(globalNum).padStart(2, '0')}`
+  return `${boxShortLabel(rack, box)}-${String(globalNum).padStart(2, '0')}`
 }
 
 function isDisabled(pair: any): boolean {

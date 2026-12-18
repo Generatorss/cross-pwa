@@ -1,16 +1,11 @@
 import { db } from '@/db'
+import { boxShortLabel } from './labels'
 
 function firstFilled(...values: any[]): any {
   for (const v of values) {
     if (v !== null && v !== undefined && v !== '') return v
   }
   return null
-}
-
-function extractNumber(v: any): string {
-  const s = String(v ?? '')
-  const m = s.match(/(\d+)\s*$/)
-  return m ? m[1] : (s || '?')
 }
 
 /** "Объект 1" / "Стойка 3" / "Бокс 0" → имя как есть. */
@@ -25,10 +20,8 @@ async function resolvePairLabelById(pairId: string, snap?: any): Promise<string>
   const plint = await db.plints.get(pair.plint)
   const box = plint ? await db.boxes.get(plint.box) : null
   const rack = box ? await db.racks.get(box.rack) : null
-  const rackNum = extractNumber(firstFilled(rack?.number, rack?.name))
-  const boxNum = extractNumber(firstFilled(box?.number, box?.name))
   const globalNum = Number(pair.pair_number || 0)
-  return `${rackNum}.${boxNum}-${String(globalNum).padStart(2, '0')}`
+  return `${boxShortLabel(rack, box)}-${String(globalNum).padStart(2, '0')}`
 }
 
 /**

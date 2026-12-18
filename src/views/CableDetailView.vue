@@ -5,6 +5,7 @@ import { db } from '@/db'
 import { saveCreate, saveUpdate, saveDelete, saveBatchCreates } from '@/utils/outbox'
 import { generatePbId } from '@/utils/id'
 import { pb } from '@/api/pocketbase'
+import { boxShortLabel } from '@/utils/labels'
 import PairPicker from '@/components/PairPicker.vue'
 import PlintPicker from '@/components/PlintPicker.vue'
 
@@ -63,16 +64,6 @@ const toPlintPairs = ref<any[]>([])
 const isAdmin = () => pb.authStore.model?.role === 'admin'
 const canEdit = () => ['admin', 'editor'].includes(pb.authStore.model?.role || '')
 
-function extractNumber(v: any): string {
-  const s = String(v ?? '')
-  const m = s.match(/(\d+)\s*$/)
-  return m ? m[1] : (s || '?')
-}
-function firstFilled(...values: any[]): any {
-  for (const v of values) { if (v !== null && v !== undefined && v !== '') return v }
-  return null
-}
-
 async function resolvePairLabel(pairId: string): Promise<string> {
   if (!pairId) return ''
   const pair = await db.pairs.get(pairId)
@@ -80,10 +71,8 @@ async function resolvePairLabel(pairId: string): Promise<string> {
   const plint = await db.plints.get(pair.plint)
   const box = plint ? await db.boxes.get(plint.box) : null
   const rack = box ? await db.racks.get(box.rack) : null
-  const rackNum = extractNumber(firstFilled(rack?.number, rack?.name))
-  const boxNum = extractNumber(firstFilled(box?.number, box?.name))
   const globalNum = Number(pair.pair_number || 0)
-  return `${rackNum}.${boxNum}-${String(globalNum).padStart(2, '0')}`
+  return `${boxShortLabel(rack, box)}-${String(globalNum).padStart(2, '0')}`
 }
 
 async function load() {

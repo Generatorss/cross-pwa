@@ -1,4 +1,5 @@
 import { db } from '@/db'
+import { boxShortLabel, firstFilled } from './labels'
 
 export interface JournalPairRow {
   pairNumber: number
@@ -20,28 +21,8 @@ export interface JournalBoxData {
   rows: JournalPairRow[]
 }
 
-function extractNumber(v: any): string {
-  if (v === null || v === undefined || v === '') return '?'
-  const s = String(v)
-  const m = s.match(/(\d+)\s*$/)
-  return m ? m[1] : s
-}
-
-function firstFilled(...values: any[]): any {
-  for (const v of values) {
-    if (v !== null && v !== undefined && v !== '') return v
-  }
-  return null
-}
-
 function fmtPair(n: number): string {
   return String(n).padStart(2, '0')
-}
-
-export function boxShortLabel(rack: any, box: any): string {
-  const rackNum = extractNumber(firstFilled(rack?.number, rack?.name))
-  const boxNum = extractNumber(firstFilled(box?.number, box?.name))
-  return `${rackNum}.${boxNum}`
 }
 
 async function pairAddress(pairId: string): Promise<string> {

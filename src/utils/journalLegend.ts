@@ -1,5 +1,5 @@
 import { db } from '@/db'
-import { boxShortLabel } from './journalData'
+import { boxShortLabel } from './labels'
 
 export interface LegendLink {
   sourceStart: number

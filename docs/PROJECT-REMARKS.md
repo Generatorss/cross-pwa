@@ -18,21 +18,13 @@
 
 Выяснить как у нас приложение считает и ведет учет в этой ситуации и переделать его под правильную логику без костылей, что бы не было ошибок в будущем, все делаем как есть.
 
-4. При генерации журнала выдает ошибку в браузере: Ошибка генерации Excel: Worksheet name already exists: Бокс 0.0
+4. **[ИСПРАВЛЕНО 18.12.2026] При генерации журнала: `Worksheet name already exists: Бокс 0.0`.**
 
-Консоль:
-JournalView.vue:100 Error: Worksheet name already exists: Бокс 0.0
-    at set name (exceljs.js?v=13259788:1801:247)
-    at new t.exports (exceljs.js?v=13259788:1789:112)
-    at t.exports.addWorksheet (exceljs.js?v=13259788:1740:195)
-    at addBoxSheet (journalXlsx.ts:144:17)
-    at downloadCabinetJournal (journalXlsx.ts:425:13)
-    at async generate (JournalView.vue:91:5)
-generate @ JournalView.vue:100
-await in generate
-callWithErrorHandling @ chunk-G2AWSISE.js?v=13259788:2453
-callWithAsyncErrorHandling @ chunk-G2AWSISE.js?v=13259788:2460
-invoker @ chunk-G2AWSISE.js?v=13259788:12132
+   Причина: функция `boxShortLabel` брала последнее число из имени стойки (`Стойка 1.0` → `0`) и номера бокса (`0.0` → `0`). В результате все восемь боксов получали метку `0.0`; ExcelJS не допускает два листа с одинаковым именем и падал на втором боксе.
+
+   Исправление: добавлен общий помощник `src/utils/labels.ts` (`boxShortLabel`). Если `boxes.number` уже содержит полный номер (`0.0`, `1.0`), он используется как готовая метка. Для старых данных с простым номером (`0`) метка собирается как `<номер стойки>.<номер бокса>` (`1.0`). Помощник подключён в `journalData.ts`, `journalLegend.ts`, `JournalView.vue`, `PairPicker.vue`, `CableDetailView.vue`, `auditResolve.ts`. Правила формирования легенды и шаблон в этой задаче не изменялись.
+
+   Проверка: для данных ВМ боксы каждого шкафа получают разные метки `0.0` и `1.0`; прежняя логика давала `0.0` для обоих. Синтетический прогон `downloadCabinetJournal` с двумя боксами создал книгу с листами `Бокс 0.0` и `Бокс 1.0` и корректными заголовками. `npm run build` проходит.
 
 5. Создавать пользователей БД из интерфейса приложения с правами и ролями Админ, редактор, Просмотрщик
 

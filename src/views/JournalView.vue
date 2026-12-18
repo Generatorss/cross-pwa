@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { db } from '@/db'
 import { downloadCabinetJournal } from '@/utils/journalXlsx'
 import { downloadCabinetJournalPdf } from '@/utils/journalPdf'
+import { boxShortLabel } from '@/utils/labels'
 
 interface BoxWithRack {
   box: any
@@ -25,20 +26,6 @@ const useSavePicker = ref(false)
 const useTemplate = ref(false)
 const includeCover = ref(false)
 const includeSchedule = ref(false)
-
-function extractNumber(value: any): string {
-  if (value === null || value === undefined || value === '') return '?'
-  const s = String(value)
-  const m = s.match(/(\d+)\s*$/)
-  return m ? m[1] : s
-}
-
-function firstFilled(...values: any[]): any {
-  for (const v of values) {
-    if (v !== null && v !== undefined && v !== '') return v
-  }
-  return null
-}
 
 onMounted(async () => {
   loadingCabinets.value = true
@@ -64,9 +51,7 @@ watch(selectedCabinet, async (cabinetId) => {
 
     const items: BoxWithRack[] = boxes.map((box: any) => {
       const rack = rackById.get(box.rack)
-      const rackNum = extractNumber(firstFilled(rack?.number, rack?.name))
-      const boxNum = extractNumber(firstFilled(box?.number, box?.name))
-      return { box, rack, boxLabel: `${rackNum}.${boxNum}` }
+      return { box, rack, boxLabel: boxShortLabel(rack, box) }
     })
     items.sort((a, b) => {
       const ar = parseInt(a.boxLabel.split('.')[0], 10)
