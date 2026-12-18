@@ -166,7 +166,7 @@ function openEdit(core: any) {
 const coreRows = computed<CoreGroupRow[]>(() => groupCoreRows(cores.value))
 
 function rowLetters(row: CoreGroupRow): string {
-  return row.coreLetters.join(' и ')
+  return row.coreLetters.join(', ')
 }
 
 function rowIsPair(row: CoreGroupRow): boolean {
@@ -748,7 +748,7 @@ function pairOptionLabel(p: any): string {
           <td>
             <template v-if="rowIsPair(row)">
               <span class="pair-chip">{{ rowSummary(row) }}</span>
-              <span class="core-nums">жилы {{ rowLetters(row) }}</span>
+              <span class="core-nums">&nbsp;{{ rowLetters(row) }}</span>
             </template>
             <template v-else>
               <span class="core-single">{{ rowLetters(row) }}</span>
