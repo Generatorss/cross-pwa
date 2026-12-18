@@ -4,6 +4,7 @@ import { db } from '@/db'
 import { pb } from '@/api/pocketbase'
 import { ref, onMounted, computed, watch } from 'vue'
 import { boxShortLabel } from '@/utils/labels'
+import { MAX_CORES_PER_PAIR } from '@/utils/cableAccounting'
 // ...
 
 watch(() => props.restrictToCabinet, async (newCab) => {
@@ -31,6 +32,7 @@ const props = defineProps<{
   disabled?: boolean
   persistKey?: string
   disabledPairs?: Set<string>
+  pairLoads?: Map<string, number>
   restrictToCabinet?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -99,6 +101,12 @@ function pairLabel(pair: any): string {
 
 function isDisabled(pair: any): boolean {
   return !!props.disabledPairs && props.disabledPairs.has(pair.id)
+}
+
+function pairUsageLabel(pair: any): string {
+  if (isDisabled(pair)) return ` — занята (${MAX_CORES_PER_PAIR}/${MAX_CORES_PER_PAIR})`
+  const load = props.pairLoads?.get(pair.id) || 0
+  return load > 0 ? ` — занято ${load}/${MAX_CORES_PER_PAIR}` : ''
 }
 
 async function loadCabinets() {
@@ -291,7 +299,7 @@ function onPairChange() {
         :key="p.id"
         :value="p.id"
         :disabled="isDisabled(p)"
-      >{{ pairLabel(p) }}{{ isDisabled(p) ? ' — занята' : '' }}</option>
+        >{{ pairLabel(p) }}{{ pairUsageLabel(p) }}</option>
     </select>
   </div>
 </template>

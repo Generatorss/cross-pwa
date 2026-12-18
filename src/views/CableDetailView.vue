@@ -6,6 +6,7 @@ import { saveCreate, saveUpdate, saveDelete, saveBatchCreates } from '@/utils/ou
 import { generatePbId } from '@/utils/id'
 import { pb } from '@/api/pocketbase'
 import { boxShortLabel } from '@/utils/labels'
+import { MAX_CORES_PER_PAIR, countPairLoads } from '@/utils/cableAccounting'
 import PairPicker from '@/components/PairPicker.vue'
 import PlintPicker from '@/components/PlintPicker.vue'
 
@@ -103,12 +104,11 @@ function objectName(id: string): string {
   return objects.value.find(o => o.id === id)?.name || id || '—'
 }
 
-const occupiedPairs = computed(() => {
+const pairLoads = computed(() => countPairLoads(allCores.value, editingId.value))
+const fullPairs = computed(() => {
   const set = new Set<string>()
-  for (const c of allCores.value) {
-    if (editingId.value && c.id === editingId.value) continue
-    if (c.from_pair) set.add(c.from_pair)
-    if (c.to_pair) set.add(c.to_pair)
+  for (const [pairId, load] of pairLoads.value) {
+    if (load >= MAX_CORES_PER_PAIR) set.add(pairId)
   }
   return set
 })
@@ -137,12 +137,12 @@ async function submit() {
 
   const from = form.value.from_pair || ''
   const to = form.value.to_pair || ''
-  if (from && occupiedPairs.value.has(from)) {
-    alert(`Пара «От» (${pairLabels.value[from] || from}) уже занята другой жилой.`)
+  if (from && fullPairs.value.has(from)) {
+    alert(`Пара «От» (${pairLabels.value[from] || from}) уже заполнена: ${MAX_CORES_PER_PAIR} из ${MAX_CORES_PER_PAIR} жил.`)
     return
   }
-  if (to && occupiedPairs.value.has(to)) {
-    alert(`Пара «К» (${pairLabels.value[to] || to}) уже занята другой жилой.`)
+  if (to && fullPairs.value.has(to)) {
+    alert(`Пара «К» (${pairLabels.value[to] || to}) уже заполнена: ${MAX_CORES_PER_PAIR} из ${MAX_CORES_PER_PAIR} жил.`)
     return
   }
   if (from && to && from === to) {
@@ -263,15 +263,17 @@ async function submitBatch() {
     }
   }
 
-  for (const p of fromRange) {
-    if (occupiedPairs.value.has(p.id)) {
-      alert(`Пара «От» (${await resolvePairLabel(p.id)}) уже занята другой жилой.`)
-      return
-    }
+  // Одна жила занимает один верхний контакт; всего у пары их два (А и Б).
+  // Учитываем и новые жилы «От», и новые жилы «К» (включая общий приёмник).
+  const additions = new Map<string, number>()
+  for (const p of fromRange) additions.set(p.id, (additions.get(p.id) || 0) + 1)
+  for (const id of toAssignments) {
+    if (id) additions.set(id, (additions.get(id) || 0) + 1)
   }
-  for (const p of toRange) {
-    if (occupiedPairs.value.has(p.id)) {
-      alert(`Пара «К» (${await resolvePairLabel(p.id)}) уже занята другой жилой.`)
+  for (const [pairId, add] of additions) {
+    const current = pairLoads.value.get(pairId) || 0
+    if (current + add > MAX_CORES_PER_PAIR) {
+      alert(`Пара «${await resolvePairLabel(pairId)}»: уже занято ${current} из ${MAX_CORES_PER_PAIR} жил, добавляется ${add}. Выберите другую пару.`)
       return
     }
   }
@@ -344,7 +346,9 @@ watch(() => batch.value.to_plint, async () => {
 
 function pairOptionLabel(p: any): string {
   const num = String(p.pair_number).padStart(2, '0')
-  return occupiedPairs.value.has(p.id) ? `${num} — занята` : num
+  const load = pairLoads.value.get(p.id) || 0
+  if (load >= MAX_CORES_PER_PAIR) return `${num} — занята (${load}/${MAX_CORES_PER_PAIR})`
+  return load > 0 ? `${num} — занято ${load}/${MAX_CORES_PER_PAIR}` : num
 }
 </script>
 
@@ -371,11 +375,11 @@ function pairOptionLabel(p: any): string {
       </label>
       <div class="field">
         <span class="lbl">От пары{{ fromPairLocation ? ` (${fromPairLocation})` : '' }}</span>
-        <PairPicker v-model="form.from_pair" :disabled="saving" :disabled-pairs="occupiedPairs" persist-key="from" :restrict-to-cabinet="cable?.from_cabinet || undefined" />
+        <PairPicker v-model="form.from_pair" :disabled="saving" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="from" :restrict-to-cabinet="cable?.from_cabinet || undefined" />
       </div>
       <div class="field">
         <span class="lbl">К паре{{ toPairLocation ? ` (${toPairLocation})` : '' }}</span>
-        <PairPicker v-model="form.to_pair" :disabled="saving" :disabled-pairs="occupiedPairs" persist-key="to" :restrict-to-cabinet="cable?.to_cabinet || undefined" />
+        <PairPicker v-model="form.to_pair" :disabled="saving" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="to" :restrict-to-cabinet="cable?.to_cabinet || undefined" />
       </div>
       <div class="form-actions">
         <button type="submit" class="btn-primary" :disabled="saving">
@@ -402,7 +406,7 @@ function pairOptionLabel(p: any): string {
                 v-for="p in fromPlintPairs"
                 :key="p.id"
                 :value="Number(p.pair_number)"
-                :disabled="occupiedPairs.has(p.id)"
+                :disabled="fullPairs.has(p.id)"
               >{{ pairOptionLabel(p) }}</option>
             </select>
           </label>
@@ -412,7 +416,7 @@ function pairOptionLabel(p: any): string {
                 v-for="p in fromPlintPairs"
                 :key="p.id"
                 :value="Number(p.pair_number)"
-                :disabled="occupiedPairs.has(p.id)"
+                :disabled="fullPairs.has(p.id)"
               >{{ pairOptionLabel(p) }}</option>
             </select>
           </label>
@@ -429,7 +433,7 @@ function pairOptionLabel(p: any): string {
                 v-for="p in toPlintPairs"
                 :key="p.id"
                 :value="Number(p.pair_number)"
-                :disabled="occupiedPairs.has(p.id)"
+                :disabled="fullPairs.has(p.id)"
               >{{ pairOptionLabel(p) }}</option>
             </select>
           </label>
@@ -439,7 +443,7 @@ function pairOptionLabel(p: any): string {
                 v-for="p in toPlintPairs"
                 :key="p.id"
                 :value="Number(p.pair_number)"
-                :disabled="occupiedPairs.has(p.id)"
+                :disabled="fullPairs.has(p.id)"
               >{{ pairOptionLabel(p) }}</option>
             </select>
           </label>

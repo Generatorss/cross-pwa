@@ -5,12 +5,13 @@ import { db } from '@/db'
 import { saveCreate, saveUpdate, saveDelete } from '@/utils/outbox'
 import { generatePbId } from '@/utils/id'
 import { pb } from '@/api/pocketbase'
+import { buildCableStatsByCable, emptyCableStats, type CableCoreStats } from '@/utils/cableAccounting'
 
 const router = useRouter()
 const cables = ref<any[]>([])
 const cabinets = ref<any[]>([])
 const objects = ref<any[]>([])
-const coresCountByCable = ref<Record<string, number>>({})
+const cableStatsByCable = ref<Record<string, CableCoreStats>>({})
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
 const form = ref({ name: '', from_cabinet: '', to_cabinet: '' })
@@ -36,11 +37,7 @@ async function load() {
   objects.value = await db.objects.toArray()
 
   const allCores = await db.cores.toArray()
-  const counts: Record<string, number> = {}
-  for (const c of allCores) {
-    if (c.cable) counts[c.cable] = (counts[c.cable] || 0) + 1
-  }
-  coresCountByCable.value = counts
+  cableStatsByCable.value = buildCableStatsByCable(allCores)
 
   if (editingId.value) {
     const stillExists = await db.cables.get(editingId.value)
@@ -59,6 +56,10 @@ function cabinetLabel(id: string): string {
   if (!cab) return '—'
   const obj = objects.value.find((o: any) => o.id === cab.object)
   return `${obj?.name || '?'} / ${cab.name || cab.id}`
+}
+
+function statsFor(cableId: string): CableCoreStats {
+  return cableStatsByCable.value[cableId] || emptyCableStats()
 }
 
 function cancelForm() {
@@ -157,14 +158,14 @@ async function submit() {
 async function remove(cable: any) {
   if (!isAdmin()) { alert('Удаление доступно только администратору'); return }
 
-  const coresCount = coresCountByCable.value[cable.id] || 0
-  const msg = coresCount
-    ? `Удалить кабель «${cable.name}»?\n\nУ него ${coresCount} жил(а) — они тоже будут удалены.`
+  const stats = statsFor(cable.id)
+  const msg = stats.total
+    ? `Удалить кабель «${cable.name}»?\n\nЖил: ${stats.total} (подключено ${stats.connected}, свободно ${stats.free}) — они тоже будут удалены.`
     : `Удалить кабель «${cable.name}»?`
   if (!confirm(msg)) return
 
   try {
-    if (coresCount > 0) {
+    if (stats.total > 0) {
       const cores = await db.cores.where('cable').equals(cable.id).toArray()
       for (const c of cores) {
         await saveDelete('cores', c.id)
@@ -216,7 +217,11 @@ function openCable(id: string) {
           <th>Название</th>
           <th>От шкафа</th>
           <th>До шкафа</th>
-          <th>Жил</th>
+          <th title="Уникальных пар, занятых жилами кабеля на конце «От»">Пар от</th>
+          <th title="Уникальных пар, занятых жилами кабеля на конце «До»">Пар до</th>
+          <th title="Всего жил в кабеле">Жил</th>
+          <th title="Жилы, подключённые хотя бы одним концом к паре">Подключено</th>
+          <th title="Жилы без подключения к парам (висящие)">Свободно</th>
           <th></th>
         </tr>
       </thead>
@@ -225,7 +230,11 @@ function openCable(id: string) {
           <td><a @click.prevent="openCable(c.id)" href="#">{{ c.name || c.id }}</a></td>
           <td>{{ cabinetLabel(c.from_cabinet) }}</td>
           <td>{{ cabinetLabel(c.to_cabinet) }}</td>
-          <td class="cores-count">{{ coresCountByCable[c.id] || 0 }}</td>
+          <td class="num-col">{{ statsFor(c.id).pairsFrom }}</td>
+          <td class="num-col">{{ statsFor(c.id).pairsTo }}</td>
+          <td class="num-col">{{ statsFor(c.id).total }}</td>
+          <td class="num-col">{{ statsFor(c.id).connected }}</td>
+          <td class="num-col">{{ statsFor(c.id).free }}</td>
           <td class="actions">
             <button v-if="canEdit()" class="btn-link" @click="openEdit(c)">Изменить</button>
             <button v-if="isAdmin()" class="btn-link danger" @click="remove(c)">Удалить</button>
@@ -233,6 +242,10 @@ function openCable(id: string) {
         </tr>
       </tbody>
     </table>
+    <p v-if="cables.length" class="hint">
+      Пара вмещает до двух жил. «Пар от» и «Пар до» — число уникальных пар, занятых жилами кабеля на каждом конце.
+      «Подключено» — жилы, подключённые хотя бы с одного конца; «Свободно» — висящие жилы без пары.
+    </p>
   </div>
 </template>
 
@@ -250,7 +263,8 @@ function openCable(id: string) {
 .cables-table th { background: #f1f5f9; font-weight: 600; font-size: 0.85rem; }
 .cables-table a { color: #1e40af; text-decoration: none; }
 .cables-table a:hover { text-decoration: underline; }
-.cores-count { text-align: center; color: #64748b; font-variant-numeric: tabular-nums; }
+.num-col { text-align: center; color: #64748b; font-variant-numeric: tabular-nums; }
 .actions { text-align: right; }
 .empty { color: #64748b; }
+.hint { color: #64748b; font-size: 0.82rem; }
 </style>
