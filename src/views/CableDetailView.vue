@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { db } from '@/db'
 import { saveCreate, saveUpdate, saveDelete, saveBatchCreates } from '@/utils/outbox'
 import { generatePbId } from '@/utils/id'
 import { pb } from '@/api/pocketbase'
 import { boxShortLabel } from '@/utils/labels'
-import { MAX_CORES_PER_PAIR, countPairLoads } from '@/utils/cableAccounting'
+import {
+  MAX_CORES_PER_PAIR, countPairLoads, groupCoreRows, type CoreGroupRow,
+} from '@/utils/cableAccounting'
 import PairPicker from '@/components/PairPicker.vue'
 import PlintPicker from '@/components/PlintPicker.vue'
 
@@ -24,6 +26,8 @@ const pairLabels = ref<Record<string, string>>({})
 
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
+const formId = ref(0)
+const coreFormEl = ref<HTMLElement | null>(null)
 const form = ref({ core_number: 1, from_pair: '', to_pair: '' })
 const saving = ref(false)
 
@@ -129,12 +133,14 @@ function pairFreeSlots(pairId: string): number {
 function cancelForm() { showForm.value = false; editingId.value = null }
 function openCreate() {
   const last = cores.value[cores.value.length - 1]
+  formId.value++
   form.value = { core_number: (Number(last?.core_number) || 0) + 1, from_pair: '', to_pair: '' }
   editingId.value = null
   showBatchForm.value = false
   showForm.value = true
 }
 function openEdit(core: any) {
+  formId.value++
   form.value = {
     core_number: Number(core.core_number),
     from_pair: core.from_pair || '',
@@ -143,6 +149,40 @@ function openEdit(core: any) {
   editingId.value = core.id
   showBatchForm.value = false
   showForm.value = true
+  // Форма может находиться далеко от таблицы: прокручиваем к ней.
+  nextTick(() => {
+    coreFormEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
+const coreRows = computed<CoreGroupRow[]>(() => groupCoreRows(cores.value))
+
+function rowCoreNumbers(row: CoreGroupRow): string {
+  return row.coreNumbers.join(', ')
+}
+
+function rowIsPair(row: CoreGroupRow): boolean {
+  return !row.broken && row.coreIds.length > 0
+}
+
+function openEditRow(row: CoreGroupRow) {
+  const core = cores.value.find(c => c.id === row.coreIds[0])
+  if (core) openEdit(core)
+}
+
+function rowSummary(row: CoreGroupRow): string {
+  if (rowIsPair(row)) return `Пара ${pairLabels.value[row.fromPair] || row.fromPair}`
+  return row.coreIds.length === 2
+    ? `Пара ${pairLabels.value[row.fromPair] || row.fromPair} (разбитая)`
+    : 'Разбитая пара'
+}
+
+function clearFromPair(): void {
+  form.value.from_pair = ''
+}
+
+function clearToPair(): void {
+  form.value.to_pair = ''
 }
 
 async function submit() {
@@ -444,7 +484,7 @@ function pairOptionLabel(p: any): string {
     </section>
 
     <div class="head">
-      <h3>Подключения жил ({{ cores.length }})</h3>
+      <h3>Подключения жил ({{ cores.length }}) · Пар: {{ coreRows.filter(rowIsPair).length }}</h3>
       <div class="head-actions">
         <button
           v-if="canEdit() && legacyCompanions.length"
@@ -463,17 +503,19 @@ function pairOptionLabel(p: any): string {
       Найдены старые подключения по одной жиле на пару. Кнопка «Дозаполнить пары» добавит недостающие жилы с теми же парами.
     </p>
 
-    <form v-if="showForm" class="core-form" @submit.prevent="submit">
+    <form v-if="showForm" ref="coreFormEl" class="core-form" @submit.prevent="submit">
       <label>№ жилы
         <input type="number" min="1" v-model.number="form.core_number" />
       </label>
       <div class="field">
         <span class="lbl">От пары{{ fromPairLocation ? ` (${fromPairLocation})` : '' }}</span>
-        <PairPicker v-model="form.from_pair" :disabled="saving" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="from" :restrict-to-cabinet="cable?.from_cabinet || undefined" />
+        <PairPicker :key="`from-${formId}`" v-model="form.from_pair" :disabled="saving" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="from" :restrict-to-cabinet="cable?.from_cabinet || undefined" />
+        <button v-if="form.from_pair" type="button" class="btn-ghost btn-small" @click="clearFromPair">Свободный конец (висящая жила)</button>
       </div>
       <div class="field">
         <span class="lbl">К паре{{ toPairLocation ? ` (${toPairLocation})` : '' }}</span>
-        <PairPicker v-model="form.to_pair" :disabled="saving" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="to" :restrict-to-cabinet="cable?.to_cabinet || undefined" />
+        <PairPicker :key="`to-${formId}`" v-model="form.to_pair" :disabled="saving" :disabled-pairs="fullPairs" :pair-loads="pairLoads" persist-key="to" :restrict-to-cabinet="cable?.to_cabinet || undefined" />
+        <button v-if="form.to_pair" type="button" class="btn-ghost btn-small" @click="clearToPair">Свободный конец (висящая жила)</button>
       </div>
       <div class="form-actions">
         <button type="submit" class="btn-primary" :disabled="saving">
@@ -566,16 +608,43 @@ function pairOptionLabel(p: any): string {
 
     <table v-else class="cores-table">
       <thead>
-        <tr><th>№</th><th>От пары</th><th>К паре</th><th></th></tr>
+        <tr>
+          <th>№ жилы</th>
+          <th>От пары</th>
+          <th>К паре</th>
+          <th></th>
+        </tr>
       </thead>
       <tbody>
-        <tr v-for="c in cores" :key="c.id">
-          <td>{{ c.core_number }}</td>
-          <td>{{ pairLabels[c.from_pair] || '— свободно —' }}</td>
-          <td>{{ pairLabels[c.to_pair] || '— свободно —' }}</td>
+        <tr v-for="row in coreRows" :key="row.key" :class="{ 'broken-row': row.broken }">
+          <td>
+            <template v-if="rowIsPair(row)">
+              <span class="pair-chip">{{ rowSummary(row) }}</span>
+              <span class="core-nums">жилы {{ rowCoreNumbers(row) }}</span>
+            </template>
+            <template v-else>
+              <span class="core-single">{{ rowCoreNumbers(row) }}</span>
+              <span class="pair-chip broken">разбитая пара</span>
+            </template>
+          </td>
+          <td>{{ pairLabels[row.fromPair] || '— свободно —' }}</td>
+          <td>{{ pairLabels[row.toPair] || '— свободно —' }}</td>
           <td class="actions">
-            <button v-if="canEdit()" class="btn-link" @click="openEdit(c)">Изменить</button>
-            <button v-if="isAdmin()" class="btn-link danger" @click="removeCore(c)">Удалить</button>
+            <button
+              v-if="canEdit()"
+              type="button"
+              class="btn-link"
+              @click="openEditRow(row)"
+            >Изменить</button>
+            <template v-if="isAdmin()">
+              <button
+                v-for="coreId in row.coreIds"
+                :key="coreId"
+                type="button"
+                class="btn-link danger"
+                @click="removeCore(cores.find(c => c.id === coreId))"
+              >Удалить {{ cores.find(c => c.id === coreId)?.core_number }}</button>
+            </template>
           </td>
         </tr>
       </tbody>
@@ -607,6 +676,7 @@ function pairOptionLabel(p: any): string {
 .btn-primary { padding: 0.45rem 0.9rem; background: #1e40af; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
 .btn-primary:disabled { opacity: 0.5; cursor: wait; }
 .btn-ghost { padding: 0.45rem 0.9rem; background: #fff; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; }
+.btn-small { padding: 0.25rem 0.55rem; font-size: 0.78rem; align-self: flex-start; }
 .btn-link { background: none; border: none; cursor: pointer; color: #1e40af; margin-left: 0.5rem; }
 .btn-link.danger { color: #b91c1c; }
 .cores-table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
@@ -614,4 +684,18 @@ function pairOptionLabel(p: any): string {
 .cores-table th { background: #f1f5f9; font-weight: 600; font-size: 0.85rem; }
 .actions { text-align: right; }
 .empty { color: #64748b; }
+.pair-chip {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #e0e7ff;
+  color: #1e40af;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pair-chip.broken { background: #fee2e2; color: #b91c1c; }
+.core-nums { color: #64748b; font-size: 0.8rem; }
+.core-single { font-weight: 600; }
+.broken-row td { background: #fffafa; }
 </style>

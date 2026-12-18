@@ -9,6 +9,15 @@ export interface CableCoreStats {
   pairsTo: number
 }
 
+export interface CoreGroupRow {
+  key: string
+  coreIds: string[]
+  coreNumbers: number[]
+  fromPair: string
+  toPair: string
+  broken: boolean
+}
+
 const EMPTY_CABLE_STATS: CableCoreStats = {
   total: 0,
   connected: 0,
@@ -69,4 +78,44 @@ export function buildCableStatsByCable(cores: any[]): Record<string, CableCoreSt
     }
   }
   return result
+}
+
+/**
+ * Группировка жил кабеля для таблицы: неразбитая пара (А и Б на одних и тех же
+ * парах «От» и «К») — одна строка. Разбитая пара, жила с одним свободным
+ * концом или лишняя жила на уже укомплектованной паре — отдельными строками.
+ */
+export function groupCoreRows(cores: any[]): CoreGroupRow[] {
+  const sorted = [...cores].sort(
+    (a, b) => Number(a.core_number) - Number(b.core_number) || String(a.id).localeCompare(String(b.id))
+  )
+  const pairGroups = new Map<string, CoreGroupRow>()
+  const rows: Array<{ row: CoreGroupRow; firstNum: number }> = []
+
+  for (const core of sorted) {
+    const fromPair = String(core.from_pair || '')
+    const toPair = String(core.to_pair || '')
+    const isWhole = !!fromPair && !!toPair && fromPair !== toPair
+    const pairKey = isWhole ? `${fromPair}|${toPair}` : ''
+    const existing = pairKey ? pairGroups.get(pairKey) : undefined
+
+    if (existing && existing.coreIds.length < MAX_CORES_PER_PAIR) {
+      existing.coreIds.push(core.id)
+      existing.coreNumbers.push(Number(core.core_number))
+      continue
+    }
+
+    const row: CoreGroupRow = {
+      key: existing ? `core|${core.id}` : pairKey ? `pair|${pairKey}` : `core|${core.id}`,
+      coreIds: [core.id],
+      coreNumbers: [Number(core.core_number)],
+      fromPair,
+      toPair,
+      broken: !isWhole,
+    }
+    rows.push({ row, firstNum: Number(core.core_number) })
+    if (isWhole && !existing) pairGroups.set(pairKey, row)
+  }
+
+  return rows.sort((a, b) => a.firstNum - b.firstNum).map(r => r.row)
 }
