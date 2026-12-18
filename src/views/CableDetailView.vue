@@ -54,6 +54,7 @@ watch(() => form.value.to_pair, async (id) => {
 
 const showBatchForm = ref(false)
 const batchSaving = ref(false)
+const legacyFilling = ref(false)
 const batch = ref({
   core_number_start: 1,
   from_plint: '', from_start: 0, from_end: 0,
@@ -105,6 +106,14 @@ function objectName(id: string): string {
 }
 
 const pairLoads = computed(() => countPairLoads(allCores.value, editingId.value))
+const allPairLoads = computed(() => countPairLoads(allCores.value))
+const legacyCompanions = computed(() =>
+  cores.value.filter(c =>
+    c.from_pair && c.to_pair &&
+    allPairLoads.value.get(c.from_pair) === 1 &&
+    allPairLoads.value.get(c.to_pair) === 1
+  )
+)
 const fullPairs = computed(() => {
   const set = new Set<string>()
   for (const [pairId, load] of pairLoads.value) {
@@ -233,6 +242,45 @@ function openBatchCreate() {
   fromPlintPairs.value = []
   toPlintPairs.value = []
   showBatchForm.value = true
+}
+
+async function fillLegacyPairs() {
+  const targets = legacyCompanions.value.slice()
+  if (!targets.length) return
+  if (!confirm(`Добавить вторые жилы для ${targets.length} пар с одной подключённой жилой?`)) return
+
+  legacyFilling.value = true
+  try {
+    const now = new Date().toISOString()
+    let nextNumber = Math.max(0, ...cores.value.map(c => Number(c.core_number) || 0)) + 1
+    const entries = targets.map(core => {
+      const id = generatePbId()
+      const coreNum = nextNumber++
+      const record = {
+        id, cable: cableId,
+        core_number: coreNum,
+        from_pair: core.from_pair,
+        to_pair: core.to_pair,
+        created: now, updated: now,
+      }
+      return {
+        collection: 'cores',
+        record,
+        payload: {
+          id, cable: cableId,
+          core_number: coreNum,
+          from_pair: core.from_pair,
+          to_pair: core.to_pair,
+        },
+      }
+    })
+    await saveBatchCreates(entries, now)
+    await load()
+  } catch (e: any) {
+    alert(`Ошибка: ${e?.message || e}`)
+  } finally {
+    legacyFilling.value = false
+  }
 }
 
 interface BatchPlanItem {
@@ -398,10 +446,22 @@ function pairOptionLabel(p: any): string {
     <div class="head">
       <h3>Подключения жил ({{ cores.length }})</h3>
       <div class="head-actions">
+        <button
+          v-if="canEdit() && legacyCompanions.length"
+          class="btn-ghost"
+          :disabled="legacyFilling"
+          title="Добавить вторые жилы на пары, где сейчас подключено только по одной"
+          @click="fillLegacyPairs"
+        >
+          {{ legacyFilling ? 'Дозаполнение…' : `Дозаполнить пары (+${legacyCompanions.length})` }}
+        </button>
         <button v-if="canEdit()" class="btn-primary" @click="openCreate">+ Жила</button>
         <button v-if="canEdit()" class="btn-primary" @click="openBatchCreate">+ Несколько жил</button>
       </div>
     </div>
+    <p v-if="legacyCompanions.length" class="hint-small">
+      Найдены старые подключения по одной жиле на пару. Кнопка «Дозаполнить пары» добавит недостающие жилы с теми же парами.
+    </p>
 
     <form v-if="showForm" class="core-form" @submit.prevent="submit">
       <label>№ жилы
@@ -529,7 +589,7 @@ function pairOptionLabel(p: any): string {
 .cable-head h2 { margin-bottom: 0.25rem; }
 .meta { color: #64748b; font-size: 0.9rem; }
 .head { display: flex; justify-content: space-between; align-items: center; }
-.head-actions { display: flex; gap: 0.5rem; }
+.head-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .core-form, .batch-form { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.9rem; background: #f8fafc; border-radius: 8px; }
 .batch-form h4 { margin-bottom: 0.25rem; }
 .batch-form fieldset { border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.6rem; display: flex; flex-direction: column; gap: 0.5rem; }
