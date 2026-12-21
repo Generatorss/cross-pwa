@@ -1,0 +1,11 @@
+package-lock.json
+node_modules/
+dist/
+docs/*.docx
+docs/*.pdf
+docs/*.xlsx
+docs/archive/
+public/fonts/
+*.png *.jpg *.svg
+pb_data/
+.env*

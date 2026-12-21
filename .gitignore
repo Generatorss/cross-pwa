@@ -1,8 +1,11 @@
+package-lock.json
 node_modules/
 dist/
-doc/
-.env
-.env.local
-*.log
-.DS_Store
-pocketbase/pb_data/
+docs/*.docx
+docs/*.pdf
+docs/*.xlsx
+docs/archive/
+public/fonts/
+*.png *.jpg *.svg
+pb_data/
+.env*
