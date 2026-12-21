@@ -1,11 +1,17 @@
-package-lock.json
+# зависимости и результаты сборки
 node_modules/
 dist/
-docs/*.docx
-docs/*.pdf
-docs/*.xlsx
-docs/archive/
-public/fonts/
-*.png *.jpg *.svg
+dev-dist/
+coverage/
+
+# секреты (шаблон .env.example остаётся в git)
+.env
+.env.local
+.env.*.local
+
+# служебное
+*.log
+.DS_Store
+
+# данные PocketBase — на случай локального запуска (сейчас он на ВМ Debian)
 pb_data/
-.env*
