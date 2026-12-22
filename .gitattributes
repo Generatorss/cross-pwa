@@ -1,0 +1,13 @@
+# Принудительно используем LF для всех текстовых файлов
+* text=auto eol=lf
+
+# Исключения для бинарных файлов, которые не должны меняться
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
