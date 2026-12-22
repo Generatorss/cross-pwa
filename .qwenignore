@@ -1,11 +1,38 @@
-package-lock.json
+# Зависимости и результаты сборки — генерируемое, не нужно ИИ
 node_modules/
 dist/
-docs/*.docx
-docs/*.pdf
-docs/*.xlsx
-docs/archive/
-public/fonts/
-*.png *.jpg *.svg
+dev-dist/
+coverage/
+
+# Lock-файл — 7300+ строк мусора в контексте
+package-lock.json
+
+# Секреты (шаблон .env.example оставляем видимым!)
+.env
+.env.local
+.env.*.local
+
+# Бинарные файлы — ИИ их прочитать не может
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.ico
+*.svg
+*.pdf
+*.docx
+*.xlsx
+*.woff
+*.woff2
+*.ttf
+*.eot
+
+# Данные PocketBase (если вдруг запустите локально)
 pb_data/
-.env*
+
+# Архив документации — устаревшие и исторические файлы
+docs/archive/
+
+# Служебное
+*.log
+.DS_Store
