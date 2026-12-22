@@ -1,13 +1,18 @@
 import Dexie, { type Table } from 'dexie'
+import type {
+  DbObject, Cabinet, Rack, Box, Plint, Pair, Cable, Core,
+  CrossConnection, FaultType, Fault, LocalEquipment, SettingEntry, ChangeLogEntry, ChangeLogOp
+} from './types'
+
+// Экспортируем типы, чтобы другие файлы могли импортировать их из '@/db'
+export type { ChangeLogEntry, ChangeLogOp }
 
 export type OutboxStatus = 'pending' | 'processing' | 'conflicted' | 'failed'
 export type OutboxOperation = 'create' | 'update' | 'delete'
 
 export interface OutboxItem {
   id?: number
-  /** Stable operation id. Kept across retries. */
   opId: string
-  /** Stable installation id, used for diagnostics and conflict reports. */
   deviceId: string
   collection: string
   recordId: string
@@ -22,46 +27,22 @@ export interface OutboxItem {
   status: OutboxStatus
 }
 
-export type ChangeLogOp = 'create' | 'update' | 'delete'
-
-export interface ChangeLogEntry {
-  id: string
-  entity: string
-  entity_id: string
-  op: ChangeLogOp
-  before: Record<string, unknown> | null
-  after: Record<string, unknown> | null
-  user_id: string
-  user_email?: string
-  device_id: string
-  comment?: string
-  created?: string
-}
-
-export interface SettingEntry {
-  id: string
-  key: string
-  value: string
-  updated?: string
-  created?: string
-}
-
 export class CrossDB extends Dexie {
-  objects!: Table<any>
-  cabinets!: Table<any>
-  racks!: Table<any>
-  boxes!: Table<any>
-  plints!: Table<any>
-  pairs!: Table<any>
-  cables!: Table<any>
-  cores!: Table<any>
-  cross_connections!: Table<any>
-  local_equipment!: Table<any>
+  objects!: Table<DbObject, string>
+  cabinets!: Table<Cabinet, string>
+  racks!: Table<Rack, string>
+  boxes!: Table<Box, string>
+  plints!: Table<Plint, string>
+  pairs!: Table<Pair, string>
+  cables!: Table<Cable, string>
+  cores!: Table<Core, string>
+  cross_connections!: Table<CrossConnection, string>
+  local_equipment!: Table<LocalEquipment, string>
   outbox!: Table<OutboxItem, number>
   meta!: Table<{ key: string; value: any }>
-  lines!: Table<any>
-  fault_types!: Table<any>
-  faults!: Table<any>
+  lines!: Table<Cable, string>
+  fault_types!: Table<FaultType, string>
+  faults!: Table<Fault, string>
   changeLog!: Table<ChangeLogEntry, string>
   settings!: Table<SettingEntry, string>
 

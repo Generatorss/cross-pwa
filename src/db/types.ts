@@ -1,6 +1,3 @@
-// src/db/types.ts
-// Типы данных для локальной базы Dexie. Синхронизированы со схемой PocketBase.
-
 export type ChangeLogOp = 'create' | 'update' | 'delete'
 
 export interface ChangeLogEntry {
@@ -20,83 +17,121 @@ export interface ChangeLogEntry {
 export interface DbObject {
   id: string
   name: string
-  description?: string
+  address?: string
+  notes?: string
   created?: string
   updated?: string
 }
 
 export interface Cabinet {
   id: string
-  object_id: string
+  object: string
   name: string
+  location?: string
+  notes?: string
   created?: string
   updated?: string
 }
 
 export interface Rack {
   id: string
-  cabinet_id: string
+  cabinet: string
   name: string
+  position?: string
   created?: string
   updated?: string
 }
 
 export interface Box {
   id: string
-  rack_id: string
-  name: string
+  rack: string
+  number: string
+  type?: string
+  notes?: string
   created?: string
   updated?: string
 }
 
 export interface Plint {
   id: string
-  box_id: string
-  name: string
+  box: string
+  number: string
+  type?: string
+  pair_count: number
   created?: string
   updated?: string
 }
 
 export interface Pair {
   id: string
-  plint_id: string
-  pair_number: number // 0 означает blank в PocketBase
+  plint: string
+  pair_number: number
+  line?: string
+  cable_connected?: boolean | string
+  created?: string
+  updated?: string
+}
+
+export interface Cable {
+  id: string
+  name: string
+  from_object?: string
+  to_object?: string
+  from_cabinet?: string
+  to_cabinet?: string
   created?: string
   updated?: string
 }
 
 export interface Core {
   id: string
-  cable_id: string
+  cable: string
   core_number: number
-  core_letter: 'А' | 'Б' | ''
-  from_pair: string // ID пары или ''
-  to_pair: string   // ID пары или ''
+  from_pair?: string
+  to_pair?: string
   created?: string
   updated?: string
 }
 
 export interface CrossConnection {
   id: string
-  pair_id: string
-  from_core_id: string
-  to_core_id: string
-  connection_type: string
+  from_pair?: string
+  to_pair?: string
+  wire?: string
+  to_equipment?: string
+  to_cable?: string
+  line_name?: string
+  fault?: string
+  created?: string
+  updated?: string
+}
+
+export interface FaultType {
+  id: string
+  name: string
   created?: string
   updated?: string
 }
 
 export interface Fault {
   id: string
-  pair_id: string
-  fault_type_id: string
+  pair: string
+  wire?: string
   status: 'open' | 'resolved'
-  description?: string
+  fault_type?: string
   created?: string
   updated?: string
 }
 
-export interface Setting {
+export interface LocalEquipment {
+  id: string
+  object?: string
+  connected_pair?: string
+  created?: string
+  updated?: string
+}
+
+export interface SettingEntry {
   id: string
   key: string
   value: string
