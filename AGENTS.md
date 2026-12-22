@@ -1,79 +1,55 @@
-# cross-pwa — правила для ИИ-агента
+# Правила для ИИ-агента: cross-pwa
 
-Общение, комментарии, коммиты: русский.
-Среда: Windows 11, PowerShell 5.1. Разделитель команд `;`, НЕ `&&`.
+**Язык общения:** Русский.
+**Среда:** Windows 11, PowerShell 5.1. (При выполнении нескольких команд в одной строке используй `;`).
 
-## Стек
-Vue 3 (script setup) + TypeScript 5.6 + Vite 5 + vite-plugin-pwa.
-Локально: Dexie 4 (IndexedDB, БД на пользователя). Сервер: PocketBase 0.40.x.
-Экспорт: exceljs, jspdf. Алиас `@` → `src/`.
+## 1. Стек технологий
+- **Frontend:** Vue 3 (Composition API, `<script setup>`), TypeScript 5.6, Vite 5.
+- **Офлайн-БД:** Dexie.js v4 (IndexedDB, схема в `src/db/index.ts`).
+- **Сервер:** PocketBase 0.40.x (схема и миграции в `pb_migrations/`).  Работает на удалённом сервере (не локально). ИИ не может напрямую управлять БД, перезапускать сервер или смотреть логи. Все изменения схемы БД — только через миграции.
+- **Экспорт:** `exceljs`, `jspdf`, `jspdf-autotable`.
+- **Алиасы:** `@` указывает на папку `src/`.
 
-## Команды (только эти)
-npm ci
-npm run dev
-npm run build            # vue-tsc + сборка = единственная автоматическая проверка
-node scripts/check-migrations.mjs
-Тестов в проекте НЕТ. Не утверждай, что тесты пройдены.
+## 2. Команды проекта (использовать ТОЛЬКО их)
+- `npm ci` — установка зависимостей (строго по lock-файлу).
+- `npm run dev` — локальный сервер разработки.
+- `npm run typecheck` — быстрая проверка типов (`vue-tsc --noEmit`).
+- `node scripts/check-migrations.mjs` — проверка синтаксиса JS-миграций PocketBase.
+- `npm run verify` — полная проверка (`typecheck` + `check:migrations` + `build`).
+- **ВАЖНО:** В проекте НЕТ автотестов (Vitest/Jest). Никогда не пиши "тесты прошли" и не предлагай команды типа `npm test`.
 
-## Источник истины по требованиям
-1. docs/PROJECT-RULES.md — действующие договорённости и реализованное поведение. Главный документ.
-2. docs/TZ-Std-v1.1.md — целевое ТЗ (v1.1, 08.12.2026). Читать ТОЛЬКО нужный раздел по оглавлению.
-3. docs/PROJECT-REMARKS.md — бэклог: открытые замечания и история исправлений.
-docs/TZ-Std.md, TZ-Spec.md, TZ-v1.* — АРХИВ. Не реализовывать по ним, не цитировать как актуальные.
-Конфликт RULES ↔ ТЗ:RULES описывает как есть, ТЗ — как должно быть. Спросить, что делать.
+## 3. Источники истины (читать в этом порядке)
+1. **`docs/PROJECT-RULES.md`** — ГЛАВНЫЙ документ. Архитектурные запреты, правила синхронизации и текущие договорённости. Читать всегда перед правкой кода.
+2. **`docs/STATUS.md`** — Карта реализации. Прежде чем предлагать новую фичу, проверь здесь, не является ли она заглушкой или незапланированной задачей.
+3. **`docs/INDEX.md`** — Навигация. Используй её, чтобы найти нужный раздел в большом ТЗ.
+4. **`docs/TZ-Std-v1.1.md`** — Целевое ТЗ. Читать ТОЛЬКО конкретный раздел по номеру, на который ссылается `INDEX.md`. Не читай файл целиком.
+5. `docs/archive/` — АРХИВ. Игнорировать при реализации новых требований.
 
-## Карта: задача → файлы
-Иерархия/CRUD      → src/views/{Objects,Cabinets,Racks,Boxes,Plints,Pairs}View.vue, src/composables/useCrud.ts
-Жилы кабелей       → src/utils/cableAccounting.ts, src/views/CableDetailView.vue, components/PairPicker.vue
-Кроссировки        → src/views/PairDetailView.vue, src/utils/resolve.ts
-Синхронизация      → src/sync/engine.ts, src/utils/outbox.ts, src/composables/useAutoSync.ts
-Схема локальной БД → src/db/index.ts (версии Dexie), pb_migrations/*.js
-Журнал Excel/PDF   → src/utils/journal{Data,Legend,Xlsx,Pdf,Template}.ts
-Аудит              → src/utils/audit*.ts, src/views/AuditLogView.vue
-Каскадное удаление → src/utils/cascade.ts
-Роли/пользователи  → src/views/UsersView.vue, pb_migrations/*users*.js
+## 4. Карта задач и файлов
+- **CRUD иерархии:** `src/views/{Objects,Cabinets,Racks,Boxes,Plints,Pairs}View.vue`, `src/composables/useCrud.ts`
+- **Жилы кабелей и валидация:** `src/utils/cableAccounting.ts`, `src/views/CableDetailView.vue`, `src/components/PairPicker.vue`
+- **Кроссировки:** `src/views/PairDetailView.vue`, `src/utils/resolve.ts`
+- **Офлайн-синхронизация:** `src/sync/engine.ts`, `src/utils/outbox.ts`, `src/composables/useAutoSync.ts`
+- **Схема локальной БД:** `src/db/index.ts` (версии Dexie), `pb_migrations/*.js`
+- **Экспорт журнала:** `src/utils/journal{Data,Legend,Xlsx,Pdf,Template}.ts`
+- **Каскадное удаление:** `src/utils/cascade.ts`
 
-## Инварианты предметной области (не нарушать)
-- Пара плинта: сверху МАКСИМУМ 2 жилы кабеля (контакты А, Б), снизу — кроссировки.
-  Этажи независимы: пара может быть занята сверху и снизу одновременно.
-- Загрузка пары считается суммарно по from_pair и to_pair ВСЕХ кабелей (MAX_CORES_PER_PAIR = 2).
-- Адрес пары: <стойка>.<бокс>-<pair_number>, нумерация сквозная по боксу, не по плинту.
-- Иерархия: Объект → Шкаф → Стойка → Бокс → Плинт → Пара.
+## 5. Жёсткие инварианты (НЕ НАРУШАТЬ)
+- **Пара плинта:** сверху МАКСИМУМ 2 жилы кабеля (контакты А и Б). Этажи независимы: пара может быть занята сверху (жилами) и снизу (кроссировками) одновременно.
+- **ID в PocketBase:** использовать только `generatePbId()` (15 символов `[a-z0-9]`). UUID запрещён.
+- **Даты:** поля `created` и `updated` НЕ отправлять в payload при записи — PocketBase ставит их сам.
+- **Пустые значения:** пустые relation и text поля передавать как `''` (пустая строка), а не `null`.
+- **Удаление:** ответ 404 от PocketBase при `delete` считать успехом (запись уже удалена).
+- **change_log:** это append-only журнал. При синхронизации (`pullChanges`) делать только upsert, НИКОГДА не удалять "сирот" из `change_log`.
+- **View-коллекции** (`pairs_view` и т.д.): только для админки PocketBase. НЕ добавлять их в `COLLECTIONS` в `engine.ts` и НЕ синхронизировать в Dexie.
 
-## Архитектурные запреты (из PROJECT-RULES §2)
-- ID: generatePbId(), 15 символов [a-z0-9]. UUID нельзя.
-- created/updated не отправлять в payload PB — сервер ставит сам.
-- Пустые relation и text — '' , не null.
-- 404 при delete = успех.
-- change_log: append-only, pull только upsert, без удаления сирот.
-- PB change_log ↔ Dexie changeLog (dexieTableName в engine.ts).
-- View-коллекции (pairs_view, cores_view, cross_connections_view) — только админка,
-  не в COLLECTIONS, не синхронизировать.
-- JS-хуки PB — только pb_hooks/*.pb.js, не в pb_migrations/.
-- Ответы PB API не кэшировать service worker'ом (утечка данных между аккаунтами).
-- pullChanges не перезаписывает записи с pending/failed/conflicted в outbox.
+## 6. Запреты по файлам и действиям
+- НЕ читать и НЕ выводить содержимое `.env`, `.env.local`.
+- НЕ редактировать уже применённые файлы в `pb_migrations/`. Для изменений создавать новую миграцию с новым timestamp.
+- НЕ менять версии Dexie (`db.version(N)`) задним числом. Новая версия схемы = новый блок `.version(N).stores(...)`.
+- НЕ добавлять новые зависимости (`npm install`) без явного согласования.
+- НЕ переписывать файлы целиком (например, `CableDetailView.vue`), если правка точечная. Делай минимальный дифф.
 
-## Запреты по файлам
-- НЕ читать/выводить .env, .env.local.
-- НЕ редактировать применённые pb_migrations/*.js — только новая миграция с новым timestamp.
-- НЕ менять версии Dexie задним числом; новая версия = новый .version(N) + upgrade.
-- НЕ трогать package-lock.json вручную.
-- НЕ добавлять зависимости без согласования.
-
-## Workflow
-1. Прочитай раздел PROJECT-RULES по теме + 2–3 файла из карты. Не читай ТЗ целиком.
-2. План: файлы, что меняется, риски для синхронизации и офлайна. Жди «ок».
-3. Минимальный дифф. Одна подзадача за проход.
-4. Проверка: npm run build; при правках миграций — node scripts/check-migrations.mjs.
-5. Отчёт: что изменено, что проверено, что НЕ проверено (нет автотестов — указывай явно).
-6. Обнови docs/PROJECT-REMARKS.md (если правил замечание) и PROJECT-RULES.md (если изменилось поведение).
-
-## STOP — остановиться и спросить
-- Правка > 5 файлов или меняет схему Dexie / правила доступа PB.
-- Затрагивает конфликт-резолвинг, потерю данных, идемпотентность outbox.
-- Требование есть в ТЗ v1.1, но не в PROJECT-RULES (значит не согласовано).
-- Тесты/сборка падают по причине вне текущей задачи.
-
-## Формат ответа
-Кратко, по-русски. Диффы или изменённые функции, не файл целиком.
-Не пересказывать содержимое прочитанных файлов. Без «сейчас я сделаю».
+## 7. Рабочий процесс (Workflow)
+1. **Исследование:** Прочитай `docs/PROJECT-RULES.md` и 2-3 релевантных файла из "Карты задач". Не читай всё ТЗ подряд.
+2. **План:** Предложи краткий план: какие файлы меняются, какие
