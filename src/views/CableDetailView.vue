@@ -1,685 +1,141 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { db } from '@/db'
-import { saveCreate, saveUpdate, saveDelete, saveBatchCreates } from '@/utils/outbox'
-import { generatePbId } from '@/utils/id'
 import { pb } from '@/api/pocketbase'
-import { boxShortLabel } from '@/utils/labels'
-import {
-  MAX_CORES_PER_PAIR,
-  countPairLoads,
-  groupCoreRows,
-  type CoreGroupRow,
-} from '@/utils/cableAccounting'
+import { MAX_CORES_PER_PAIR } from '@/utils/cableAccounting'
 import PairPicker from '@/components/PairPicker.vue'
 import PlintPicker from '@/components/PlintPicker.vue'
-
-import { resolvePairContext } from '@/utils/resolve'
+import { useCableData } from '@/composables/useCableData'
+import { useCableCoreForm } from '@/composables/useCableCoreForm'
+import { useCableBatch } from '@/composables/useCableBatch'
+import { useCableRows } from '@/composables/useCableRows'
 
 const route = useRoute()
 const router = useRouter()
 const cableId = String(route.params.cableId)
 
-const cable = ref<any>(null)
-const objects = ref<any[]>([])
-const cores = ref<any[]>([])
-const allCores = ref<any[]>([])
-const pairLabels = ref<Record<string, string>>({})
-
-const showForm = ref(false)
-const editingId = ref<string | null>(null)
-const editingRowKey = ref<string | null>(null)
-const formId = ref(0)
-const coreFormEl = ref<HTMLElement | null>(null)
-const form = ref({ core_number: 1, from_pair: '', to_pair: '' })
-const saving = ref(false)
-const selectedRowKeys = ref<Set<string>>(new Set())
-const deletingRows = ref(false)
-
-const fromPairLocation = ref('')
-const toPairLocation = ref('')
-
-async function resolvePairLocation(pairId: string): Promise<string> {
-  if (!pairId) return ''
-  try {
-    const ctx = await resolvePairContext(pairId)
-    if (!ctx) return ''
-    const parts: string[] = []
-    if (ctx.object?.name) parts.push(ctx.object.name)
-    if (ctx.cabinet?.name) parts.push(ctx.cabinet.name)
-    return parts.join(' / ')
-  } catch {
-    return ''
-  }
-}
-
-watch(
-  () => form.value.from_pair,
-  async (id) => {
-    fromPairLocation.value = await resolvePairLocation(id)
-  },
-  { immediate: true }
-)
-
-watch(
-  () => form.value.to_pair,
-  async (id) => {
-    toPairLocation.value = await resolvePairLocation(id)
-  },
-  { immediate: true }
-)
-
-const showBatchForm = ref(false)
-const batchSaving = ref(false)
-const legacyFilling = ref(false)
-const batch = ref({
-  core_number_start: 1,
-  from_plint: '',
-  from_start: 0,
-  from_end: 0,
-  to_plint: '',
-  to_start: 0,
-  to_end: 0,
-})
-const fromPlintPairs = ref<any[]>([])
-const toPlintPairs = ref<any[]>([])
-
 const isAdmin = () => pb.authStore.model?.role === 'admin'
 const canEdit = () => ['admin', 'editor'].includes(pb.authStore.model?.role || '')
 
-async function resolvePairLabel(pairId: string): Promise<string> {
-  if (!pairId) return ''
-  const pair = await db.pairs.get(pairId)
-  if (!pair) return `?${pairId.slice(-4)}`
-  const plint = await db.plints.get(pair.plint)
-  const box = plint ? await db.boxes.get(plint.box) : null
-  const rack = box ? await db.racks.get(box.rack) : null
-  const globalNum = Number(pair.pair_number || 0)
-  return `${boxShortLabel(rack, box)}-${String(globalNum).padStart(2, '0')}`
+// Мосты к данным: объявления подняты (hoisting), вызываются только
+// после mounted или по действию пользователя — циклов инициализации нет.
+function reload(): Promise<void> {
+  return cableData.load()
 }
-
-async function load() {
-  cable.value = await db.cables.get(cableId)
-  objects.value = await db.objects.toArray()
-  cores.value = await db.cores.where('cable').equals(cableId).toArray()
-  cores.value.sort((a, b) => Number(a.core_number) - Number(b.core_number))
-  allCores.value = await db.cores.toArray()
-
-  if (editingId.value) {
-    const still = await db.cores.get(editingId.value)
-    if (!still) {
-      editingId.value = null
-      showForm.value = false
-    }
-  }
-
-  const labels: Record<string, string> = {}
-  const ids = new Set<string>()
-  for (const c of cores.value) {
-    if (c.from_pair) ids.add(c.from_pair)
-    if (c.to_pair) ids.add(c.to_pair)
-  }
-  for (const id of ids) labels[id] = await resolvePairLabel(id)
-  pairLabels.value = labels
+function getCores(): any[] {
+  return cableData.cores.value
 }
-
-onMounted(load)
-
-function objectName(id: string): string {
-  return objects.value.find((o) => o.id === id)?.name || id || '—'
+function getFullPairs(): Set<string> {
+  return cableData.fullPairs.value
 }
-
-const pairLoads = computed(() => countPairLoads(allCores.value, editingId.value))
-const allPairLoads = computed(() => countPairLoads(allCores.value))
-const legacyCompanions = computed(() =>
-  cores.value.filter(
-    (c) =>
-      c.from_pair &&
-      c.to_pair &&
-      allPairLoads.value.get(c.from_pair) === 1 &&
-      allPairLoads.value.get(c.to_pair) === 1
-  )
-)
-const fullPairs = computed(() => {
-  const set = new Set<string>()
-  for (const [pairId, load] of pairLoads.value) {
-    if (load >= MAX_CORES_PER_PAIR) set.add(pairId)
-  }
-  return set
-})
-
-// В режиме редактирования пикеры заблокированы: показывают жилу, которую
-// редактируют, и не предлагают менять пару.
-const isEditing = computed(() => editingId.value !== null)
-
+function getPairLabels(): Record<string, string> {
+  return cableData.pairLabels.value
+}
+function getLegacyCompanions(): any[] {
+  return cableData.legacyCompanions.value
+}
 function pairFreeSlots(pairId: string): number {
-  return Math.max(0, MAX_CORES_PER_PAIR - (pairLoads.value.get(pairId) || 0))
+  return cableData.pairFreeSlots(pairId)
+}
+function closeBatchForm(): void {
+  cableBatch.showBatchForm.value = false
 }
 
-function cancelForm() {
-  showForm.value = false
-  editingId.value = null
-  editingRowKey.value = null
-}
-function openCreate() {
-  const last = cores.value[cores.value.length - 1]
-  formId.value++
-  editingRowKey.value = null
-  form.value = { core_number: (Number(last?.core_number) || 0) + 1, from_pair: '', to_pair: '' }
-  editingId.value = null
-  showBatchForm.value = false
-  showForm.value = true
-}
-function openEdit(core: any) {
-  formId.value++
-  form.value = {
-    core_number: Number(core.core_number),
-    from_pair: core.from_pair || '',
-    to_pair: core.to_pair || '',
-  }
-  editingId.value = core.id
-  showBatchForm.value = false
-  showForm.value = true
-  // Форма может находиться далеко от таблицы: прокручиваем к ней.
-  nextTick(() => {
-    coreFormEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  })
-}
-
-const coreRows = computed<CoreGroupRow[]>(() => groupCoreRows(cores.value))
-
-function rowLetters(row: CoreGroupRow): string {
-  return row.coreLetters.join(', ')
-}
-
-function rowIsPair(row: CoreGroupRow): boolean {
-  return !row.broken && row.coreIds.length > 0
-}
-
-const allRowsSelected = computed(
-  () =>
-    coreRows.value.length > 0 && coreRows.value.every((row) => selectedRowKeys.value.has(row.key))
-)
-const someRowsSelected = computed(
-  () => selectedRowKeys.value.size > 0 && selectedRowKeys.value.size < coreRows.value.length
-)
-const selectedRowCount = computed(
-  () => coreRows.value.filter((row) => selectedRowKeys.value.has(row.key)).length
-)
-const selectedCoreIds = computed(() =>
-  coreRows.value.filter((row) => selectedRowKeys.value.has(row.key)).flatMap((row) => row.coreIds)
-)
-
-function toggleRow(row: CoreGroupRow) {
-  const next = new Set(selectedRowKeys.value)
-  if (next.has(row.key)) next.delete(row.key)
-  else next.add(row.key)
-  selectedRowKeys.value = next
-}
-
-function toggleAllRows() {
-  selectedRowKeys.value = allRowsSelected.value
-    ? new Set()
-    : new Set(coreRows.value.map((row) => row.key))
-}
-
-/** Массовое удаление выбранных строк кабеля (только admin). Целая пара удаляет обе жилы. */
-async function removeSelectedRows() {
-  if (!isAdmin()) {
-    alert('Удаление доступно только администратору')
-    return
-  }
-  const ids = [...selectedCoreIds.value]
-  if (!ids.length) {
-    alert('Выберите жилы для удаления')
-    return
-  }
-  const countPairs = selectedRowCount.value
-  const message = `Удалить выбранные жилы: ${ids.length} шт. (${countPairs} строк(и))?`
-  if (!confirm(message)) return
-  deletingRows.value = true
-  try {
-    let deleted = 0
-    let failedIds: string[] = []
-    for (let i = 0; i < ids.length; i++) {
-      try {
-        await saveDelete('cores', ids[i])
-        deleted++
-        if (editingId.value === ids[i]) cancelForm()
-      } catch (err) {
-        failedIds.push(ids[i])
-        console.error('Не удалось удалить жилу', ids[i], err)
-      }
-    }
-    // Оставляем выбранными только строки, содержащие неудáлённые жилы.
-    const remaining = new Set<string>()
-    for (const row of coreRows.value) {
-      if (row.coreIds.some((id) => failedIds.includes(id))) remaining.add(row.key)
-    }
-    selectedRowKeys.value = remaining
-    await load()
-    if (failedIds.length)
-      alert(`Удалено: ${deleted} из ${ids.length}. Не удалось удалить жилы: ${failedIds.length}.`)
-  } catch (e: any) {
-    alert(`Ошибка: ${e?.message || e}`)
-  } finally {
-    deletingRows.value = false
-  }
-}
-
-function openEditRow(row: CoreGroupRow) {
-  editingRowKey.value = row.key
-  const core = cores.value.find((c) => c.id === row.coreIds[0])
-  if (core) openEdit(core)
-}
-
-const editingPairLabel = computed(() => {
-  if (!editingRowKey.value) return ''
-  const row = coreRows.value.find((r) => r.key === editingRowKey.value)
-  if (!row) return ''
-  return row.fromPair
-    ? `Пара ${pairLabels.value[row.fromPair] || row.fromPair} (${rowLetters(row)})`
-    : ''
+const coreForm = useCableCoreForm({
+  cableId,
+  getCores,
+  getFullPairs,
+  getPairLabels,
+  reload,
+  closeBatchForm,
 })
 
-function rowSummary(row: CoreGroupRow): string {
-  if (rowIsPair(row)) return `Пара ${pairLabels.value[row.fromPair] || row.fromPair}`
-  return row.coreIds.length === 2
-    ? `Пара ${pairLabels.value[row.fromPair] || row.fromPair} (разбитая)`
-    : 'Разбитая пара'
-}
+const cableData = useCableData(cableId, coreForm.editingId, coreForm.showForm)
 
-function clearFromPair(): void {
-  form.value.from_pair = ''
-}
+const cableBatch = useCableBatch({
+  cableId,
+  getCores,
+  getLegacyCompanions,
+  pairFreeSlots,
+  reload,
+  closeCoreForm: coreForm.cancelForm,
+})
 
-function clearToPair(): void {
-  form.value.to_pair = ''
-}
+const cableRows = useCableRows({
+  getCores,
+  getPairLabels,
+  isAdmin,
+  reload,
+  editingId: coreForm.editingId,
+  editingRowKey: coreForm.editingRowKey,
+  cancelForm: coreForm.cancelForm,
+  openEdit: coreForm.openEdit,
+})
 
-async function submit() {
-  if (!form.value.core_number || form.value.core_number < 1) {
-    alert('core_number должен быть положительным числом')
-    return
-  }
+const { cable, cores, pairLabels, load, objectName, pairLoads, legacyCompanions, fullPairs } =
+  cableData
 
-  const from = form.value.from_pair || ''
-  const to = form.value.to_pair || ''
-  if (from && fullPairs.value.has(from)) {
-    alert(
-      `Пара «От» (${pairLabels.value[from] || from}) уже заполнена: ${MAX_CORES_PER_PAIR} из ${MAX_CORES_PER_PAIR} жил.`
-    )
-    return
-  }
-  if (to && fullPairs.value.has(to)) {
-    alert(
-      `Пара «К» (${pairLabels.value[to] || to}) уже заполнена: ${MAX_CORES_PER_PAIR} из ${MAX_CORES_PER_PAIR} жил.`
-    )
-    return
-  }
-  if (from && to && from === to) {
-    alert('Пара «От» и «К» не могут совпадать.')
-    return
-  }
+const {
+  showForm,
+  editingId,
+  formId,
+  coreFormEl,
+  form,
+  saving,
+  fromPairLocation,
+  toPairLocation,
+  cancelForm,
+  openCreate,
+  submit,
+  clearFromPair,
+  clearToPair,
+} = coreForm
 
-  saving.value = true
-  try {
-    const now = new Date().toISOString()
-    let effectiveEditingId: string | null = editingId.value
-    if (effectiveEditingId) {
-      const exists = await db.cores.get(effectiveEditingId)
-      if (!exists) effectiveEditingId = null
-    }
-    if (effectiveEditingId) {
-      await saveUpdate(
-        'cores',
-        effectiveEditingId,
-        {
-          core_number: form.value.core_number,
-          from_pair: from,
-          to_pair: to,
-          updated: now,
-        },
-        now
-      )
-    } else {
-      const id = generatePbId()
-      const record = {
-        id,
-        cable: cableId,
-        core_number: form.value.core_number,
-        from_pair: from,
-        to_pair: to,
-        created: now,
-        updated: now,
-      }
-      await saveCreate(
-        'cores',
-        record,
-        {
-          id,
-          cable: cableId,
-          core_number: record.core_number,
-          from_pair: record.from_pair,
-          to_pair: record.to_pair,
-        },
-        now
-      )
-    }
-    cancelForm()
-    await load()
-  } catch (e: any) {
-    alert(`Ошибка: ${e?.message || e}`)
-  } finally {
-    saving.value = false
-  }
-}
+const {
+  showBatchForm,
+  batchSaving,
+  legacyFilling,
+  batch,
+  fromPlintPairs,
+  toPlintPairs,
+  batchPlan,
+  batchCount,
+  openBatchCreate,
+  fillLegacyPairs,
+  submitBatch,
+} = cableBatch
 
-async function removeCore(row: CoreGroupRow) {
-  if (!isAdmin()) {
-    alert('Удаление доступно только администратору')
-    return
-  }
-  const name = `Пара ${pairLabels.value[row.fromPair] || row.fromPair} (${rowLetters(row)})`
-  if (!confirm(`Удалить ${name}${row.coreIds.length > 1 ? ' — обе жилы' : ''}?`)) return
-  deletingRows.value = true
-  try {
-    let deleted = 0
-    for (const id of row.coreIds) {
-      try {
-        await saveDelete('cores', id)
-        deleted++
-        if (editingId.value === id) cancelForm()
-      } catch (err) {
-        console.error('Не удалось удалить жилу', id, err)
-      }
-    }
-    const next = new Set(selectedRowKeys.value)
-    next.delete(row.key)
-    selectedRowKeys.value = next
-    if (deleted) await load()
-    if (deleted < row.coreIds.length) alert('Не все жилы удалось удалить.')
-  } catch (e: any) {
-    alert(`Ошибка: ${e?.message || e}`)
-  } finally {
-    deletingRows.value = false
-  }
-}
+const {
+  deletingRows,
+  selectedRowKeys,
+  coreRows,
+  rowLetters,
+  rowIsPair,
+  allRowsSelected,
+  someRowsSelected,
+  selectedRowCount,
+  selectedCoreIds,
+  toggleRow,
+  toggleAllRows,
+  removeSelectedRows,
+  removeCore,
+  openEditRow,
+  editingPairLabel,
+  rowSummary,
+} = cableRows
 
-// === batch ===
-async function reloadFromPlintPairs() {
-  if (batch.value.from_plint) {
-    const pairs = await db.pairs.where('plint').equals(batch.value.from_plint).toArray()
-    pairs.sort((a, b) => Number(a.pair_number || 0) - Number(b.pair_number || 0))
-    fromPlintPairs.value = pairs
-  } else {
-    fromPlintPairs.value = []
-  }
-}
-async function reloadToPlintPairs() {
-  if (batch.value.to_plint) {
-    const pairs = await db.pairs.where('plint').equals(batch.value.to_plint).toArray()
-    pairs.sort((a, b) => Number(a.pair_number || 0) - Number(b.pair_number || 0))
-    toPlintPairs.value = pairs
-  } else {
-    toPlintPairs.value = []
-  }
-}
-function openBatchCreate() {
-  const last = cores.value[cores.value.length - 1]
-  showForm.value = false
-  editingId.value = null
-  batch.value = {
-    core_number_start: (Number(last?.core_number) || 0) + 1,
-    from_plint: '',
-    from_start: 0,
-    from_end: 0,
-    to_plint: '',
-    to_start: 0,
-    to_end: 0,
-  }
-  fromPlintPairs.value = []
-  toPlintPairs.value = []
-  showBatchForm.value = true
-}
-
-async function fillLegacyPairs() {
-  const targets = legacyCompanions.value.slice()
-  if (!targets.length) return
-  if (!confirm(`Добавить вторые жилы для ${targets.length} пар с одной подключённой жилой?`)) return
-
-  legacyFilling.value = true
-  try {
-    const now = new Date().toISOString()
-    let nextNumber = Math.max(0, ...cores.value.map((c) => Number(c.core_number) || 0)) + 1
-    const entries = targets.map((core) => {
-      const id = generatePbId()
-      const coreNum = nextNumber++
-      const record = {
-        id,
-        cable: cableId,
-        core_number: coreNum,
-        from_pair: core.from_pair,
-        to_pair: core.to_pair,
-        created: now,
-        updated: now,
-      }
-      return {
-        collection: 'cores',
-        record,
-        payload: {
-          id,
-          cable: cableId,
-          core_number: coreNum,
-          from_pair: core.from_pair,
-          to_pair: core.to_pair,
-        },
-      }
-    })
-    await saveBatchCreates(entries, now)
-    await load()
-  } catch (e: any) {
-    alert(`Ошибка: ${e?.message || e}`)
-  } finally {
-    legacyFilling.value = false
-  }
-}
-
-interface BatchPlanItem {
-  fromPair: any
-  toPairId: string
-  count: number
-}
-
-function buildBatchPlan(): { items: BatchPlanItem[]; error: string } {
-  if (!batch.value.from_plint || !fromPlintPairs.value.length) return { items: [], error: '' }
-  const fromRange = fromPlintPairs.value.filter(
-    (p) =>
-      Number(p.pair_number) >= batch.value.from_start &&
-      Number(p.pair_number) <= batch.value.from_end
-  )
-  if (!fromRange.length) return { items: [], error: 'В диапазоне «От» нет пар' }
-
-  let toAssignments: string[] = fromRange.map(() => '')
-  let toRange: any[] = []
-  if (batch.value.to_plint) {
-    const toRangeAll = toPlintPairs.value
-    if (batch.value.to_start === batch.value.to_end) {
-      const target = toRangeAll.find((p) => Number(p.pair_number) === batch.value.to_start)
-      if (!target) return { items: [], error: 'Пара «К» не найдена' }
-      toAssignments = fromRange.map(() => target.id)
-      toRange = [target]
-    } else {
-      toRange = toRangeAll.filter(
-        (p) =>
-          Number(p.pair_number) >= batch.value.to_start &&
-          Number(p.pair_number) <= batch.value.to_end
-      )
-      if (toRange.length !== fromRange.length) {
-        return {
-          items: [],
-          error: `Длина диапазона «К» (${toRange.length}) должна совпадать с «От» (${fromRange.length})`,
-        }
-      }
-      toAssignments = toRange.map((p) => p.id)
-    }
-  }
-
-  if (batch.value.to_plint && batch.value.from_plint === batch.value.to_plint) {
-    const fromIds = new Set(fromRange.map((p) => p.id))
-    for (const p of toRange) {
-      if (fromIds.has(p.id)) {
-        return { items: [], error: 'Диапазоны «От» и «К» пересекаются на одном плинте.' }
-      }
-    }
-  }
-
-  const items: BatchPlanItem[] = []
-  if (batch.value.to_plint && batch.value.to_start === batch.value.to_end) {
-    const targetId = toAssignments[0]
-    const targetFree = pairFreeSlots(targetId)
-    const fromPlans = fromRange
-      .map((p) => ({ fromPair: p, free: pairFreeSlots(p.id) }))
-      .filter((item) => item.free > 0)
-    const requested = fromPlans.reduce((sum, item) => sum + item.free, 0)
-    if (!requested)
-      return {
-        items: [],
-        error: `Все выбранные пары «От» уже заполнены (${MAX_CORES_PER_PAIR}/${MAX_CORES_PER_PAIR}).`,
-      }
-    if (!targetFree)
-      return {
-        items: [],
-        error: `Пара «К» уже заполнена (${MAX_CORES_PER_PAIR}/${MAX_CORES_PER_PAIR}).`,
-      }
-    if (requested > targetFree) {
-      return {
-        items: [],
-        error: `На одну пару «К» можно подключить не более ${MAX_CORES_PER_PAIR} жил с учётом уже занятых. Укажите диапазон «К» по числу пар «От» или сократите диапазон «От».`,
-      }
-    }
-    for (const item of fromPlans)
-      items.push({ fromPair: item.fromPair, toPairId: targetId, count: item.free })
-  } else if (batch.value.to_plint) {
-    for (let i = 0; i < fromRange.length; i++) {
-      const fromPair = fromRange[i]
-      const toPairId = toAssignments[i]
-      const count = Math.min(pairFreeSlots(fromPair.id), pairFreeSlots(toPairId))
-      if (count > 0) items.push({ fromPair, toPairId, count })
-    }
-  } else {
-    for (const fromPair of fromRange) {
-      const count = pairFreeSlots(fromPair.id)
-      if (count > 0) items.push({ fromPair, toPairId: '', count })
-    }
-  }
-
-  if (!items.length)
-    return {
-      items: [],
-      error: `Свободных контактов для добавления жил нет: выбранные пары заполнены (${MAX_CORES_PER_PAIR}/${MAX_CORES_PER_PAIR}).`,
-    }
-  return { items, error: '' }
-}
-
-const batchPlan = computed(() => buildBatchPlan())
-const batchCount = computed(() => batchPlan.value.items.reduce((sum, item) => sum + item.count, 0))
-
-async function submitBatch() {
-  if (!batch.value.from_plint) {
-    alert('Выберите плинт «От»')
-    return
-  }
-  const plan = batchPlan.value
-  if (plan.error) {
-    alert(plan.error)
-    return
-  }
-  if (!plan.items.length) {
-    alert('Нет свободных контактов для добавления жил.')
-    return
-  }
-
-  batchSaving.value = true
-  try {
-    const now = new Date().toISOString()
-    const entries: Array<{
-      collection: string
-      record: Record<string, any>
-      payload: Record<string, any>
-    }> = []
-    let offset = 0
-    for (const item of plan.items) {
-      for (let j = 0; j < item.count; j++) {
-        const id = generatePbId()
-        const coreNum = batch.value.core_number_start + offset
-        offset++
-        const record = {
-          id,
-          cable: cableId,
-          core_number: coreNum,
-          from_pair: item.fromPair.id,
-          to_pair: item.toPairId,
-          created: now,
-          updated: now,
-        }
-        entries.push({
-          collection: 'cores',
-          record,
-          payload: {
-            id,
-            cable: cableId,
-            core_number: coreNum,
-            from_pair: item.fromPair.id,
-            to_pair: item.toPairId,
-          },
-        })
-      }
-    }
-    await saveBatchCreates(entries, now)
-    showBatchForm.value = false
-    await load()
-  } catch (e: any) {
-    alert(`Ошибка: ${e?.message || e}`)
-  } finally {
-    batchSaving.value = false
-  }
-}
-
-watch(
-  () => batch.value.from_plint,
-  async () => {
-    // Не сбрасываем диапазон, если это первое восстановление из persist
-    // (пользователь мог не менять — не хотим терять его прошлый выбор).
-    if (fromPlintPairs.value.length === 0) {
-      await reloadFromPlintPairs()
-    } else {
-      batch.value.from_start = 0
-      batch.value.from_end = 0
-      await reloadFromPlintPairs()
-    }
-  }
-)
-watch(
-  () => batch.value.to_plint,
-  async () => {
-    if (toPlintPairs.value.length === 0) {
-      await reloadToPlintPairs()
-    } else {
-      batch.value.to_start = 0
-      batch.value.to_end = 0
-      await reloadToPlintPairs()
-    }
-  }
-)
+// В режиме редактирования пикеры заблокированы: показывают жилу,
+// которую редактируют, и не предлагают менять пару.
+const isEditing = computed(() => editingId.value !== null)
 
 function pairOptionLabel(p: any): string {
   const num = String(p.pair_number).padStart(2, '0')
-  const load = pairLoads.value.get(p.id) || 0
-  if (load >= MAX_CORES_PER_PAIR) return `${num} — занята (${load}/${MAX_CORES_PER_PAIR})`
-  return load > 0 ? `${num} — занято ${load}/${MAX_CORES_PER_PAIR}` : num
+  const count = pairLoads.value.get(p.id) || 0
+  if (count >= MAX_CORES_PER_PAIR) return `${num} — занята (${count}/${MAX_CORES_PER_PAIR})`
+  return count > 0 ? `${num} — занято ${count}/${MAX_CORES_PER_PAIR}` : num
 }
+
+onMounted(load)
 </script>
 
 <template>
@@ -687,12 +143,10 @@ function pairOptionLabel(p: any): string {
     <button class="back" @click="router.push({ name: 'cables' })">
       ← К списку кабельных линий
     </button>
-
     <section v-if="cable" class="cable-head">
       <h2>{{ cable.name || cable.id }}</h2>
       <p class="meta">{{ objectName(cable.from_object) }} → {{ objectName(cable.to_object) }}</p>
     </section>
-
     <div class="head">
       <h3>Подключения жил ({{ cores.length }}) · Пар: {{ coreRows.filter(rowIsPair).length }}</h3>
       <div class="head-actions">
@@ -723,8 +177,10 @@ function pairOptionLabel(p: any): string {
       Найдены старые подключения по одной жиле на пару. Кнопка «Дозаполнить пары» добавит
       недостающие жилы с теми же парами.
     </p>
-
     <form v-if="showForm" ref="coreFormEl" class="core-form" @submit.prevent="submit">
+      <p v-if="editingId && editingPairLabel" class="form-title">
+        Изменить: {{ editingPairLabel }}
+      </p>
       <div class="field">
         <span class="lbl">От пары{{ fromPairLocation ? ` (${fromPairLocation})` : '' }}</span>
         <PairPicker
@@ -776,19 +232,16 @@ function pairOptionLabel(p: any): string {
         <button type="button" class="btn-ghost" @click="cancelForm">Отмена</button>
       </div>
     </form>
-
     <form v-if="showBatchForm" class="batch-form" @submit.prevent="submitBatch">
       <h4>Создать несколько жил</h4>
       <p class="hint-small">
         По умолчанию на каждую свободную пару создаются две жилы — верхние контакты А и Б. Если на
         паре уже занят один контакт, добавляется недостающая жила.
       </p>
-
       <label
         >Начальный номер жилы
         <input type="number" min="1" v-model.number="batch.core_number_start" />
       </label>
-
       <fieldset>
         <legend>От (этот конец)</legend>
         <PlintPicker v-model="batch.from_plint" :disabled="batchSaving" persist-key="batch-from" />
@@ -821,7 +274,6 @@ function pairOptionLabel(p: any): string {
           </label>
         </div>
       </fieldset>
-
       <fieldset>
         <legend>К (другой конец) — опционально</legend>
         <PlintPicker v-model="batch.to_plint" :disabled="batchSaving" persist-key="batch-to" />
@@ -858,9 +310,7 @@ function pairOptionLabel(p: any): string {
           </span>
         </div>
       </fieldset>
-
       <p v-if="batchPlan.error" class="batch-error">{{ batchPlan.error }}</p>
-
       <div class="form-actions">
         <button type="submit" class="btn-primary" :disabled="batchSaving || batchCount === 0">
           {{ batchSaving ? 'Сохранение…' : `Создать ${batchCount} жил` }}
@@ -868,9 +318,7 @@ function pairOptionLabel(p: any): string {
         <button type="button" class="btn-ghost" @click="showBatchForm = false">Отмена</button>
       </div>
     </form>
-
     <p v-if="!cores.length" class="empty">Жил пока нет.</p>
-
     <table v-else class="cores-table">
       <thead>
         <tr v-if="isAdmin()">
@@ -916,8 +364,8 @@ function pairOptionLabel(p: any): string {
               <span class="pair-chip broken">разбитая пара</span>
             </template>
           </td>
-          <td>{{ pairLabels[row.fromPair] || '— свободно —' }}</td>
-          <td>{{ pairLabels[row.toPair] || '— свободно —' }}</td>
+          <td>{{ pairLabels[row.fromPair || ''] || '— свободно —' }}</td>
+          <td>{{ pairLabels[row.toPair || ''] || '— свободно —' }}</td>
           <td class="actions">
             <button v-if="canEdit()" type="button" class="btn-link" @click="openEditRow(row)">
               Изменить
@@ -963,6 +411,8 @@ function pairOptionLabel(p: any): string {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
 }
 .head-actions {
   display: flex;
@@ -977,6 +427,11 @@ function pairOptionLabel(p: any): string {
   padding: 0.9rem;
   background: #f8fafc;
   border-radius: 8px;
+}
+.form-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #1e40af;
 }
 .batch-form h4 {
   margin-bottom: 0.25rem;
@@ -1068,6 +523,14 @@ function pairOptionLabel(p: any): string {
   border-radius: 6px;
   cursor: pointer;
 }
+.btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.danger-ghost {
+  color: #b91c1c;
+  border-color: #fecaca;
+}
 .btn-small {
   padding: 0.25rem 0.55rem;
   font-size: 0.78rem;
@@ -1082,6 +545,10 @@ function pairOptionLabel(p: any): string {
 }
 .btn-link.danger {
   color: #b91c1c;
+}
+.btn-link:disabled {
+  opacity: 0.5;
+  cursor: wait;
 }
 .cores-table {
   width: 100%;
@@ -1101,8 +568,13 @@ function pairOptionLabel(p: any): string {
   font-weight: 600;
   font-size: 0.85rem;
 }
+.col-select {
+  width: 2.5rem;
+  text-align: center;
+}
 .actions {
   text-align: right;
+  white-space: nowrap;
 }
 .empty {
   color: #64748b;
