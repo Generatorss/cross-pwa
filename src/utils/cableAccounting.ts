@@ -50,12 +50,15 @@ export function countPairLoads(cores: any[], excludeCoreId?: string | null): Map
 
 /** Статистика по каждому кабелю: пары на концах «От»/«До» и группы жил. */
 export function buildCableStatsByCable(cores: any[]): Record<string, CableCoreStats> {
-  const groups = new Map<string, {
-    total: number
-    connected: number
-    pairsFrom: Set<string>
-    pairsTo: Set<string>
-  }>()
+  const groups = new Map<
+    string,
+    {
+      total: number
+      connected: number
+      pairsFrom: Set<string>
+      pairsTo: Set<string>
+    }
+  >()
 
   for (const core of cores) {
     if (!core.cable) continue
@@ -90,7 +93,8 @@ export function buildCableStatsByCable(cores: any[]): Record<string, CableCoreSt
  */
 export function groupCoreRows(cores: any[]): CoreGroupRow[] {
   const sorted = [...cores].sort(
-    (a, b) => Number(a.core_number) - Number(b.core_number) || String(a.id).localeCompare(String(b.id))
+    (a, b) =>
+      Number(a.core_number) - Number(b.core_number) || String(a.id).localeCompare(String(b.id))
   )
   const pairGroups = new Map<string, CoreGroupRow>()
   const rows: Array<{ row: CoreGroupRow; firstNum: number }> = []
@@ -122,5 +126,5 @@ export function groupCoreRows(cores: any[]): CoreGroupRow[] {
     if (isWhole && !existing) pairGroups.set(pairKey, row)
   }
 
-  return rows.sort((a, b) => a.firstNum - b.firstNum).map(r => r.row)
+  return rows.sort((a, b) => a.firstNum - b.firstNum).map((r) => r.row)
 }

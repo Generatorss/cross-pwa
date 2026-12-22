@@ -49,9 +49,11 @@ export function usePlints() {
     // Генерируем пары. Плинт и все пары сохраняются одной транзакцией
     // вместе с соответствующими outbox-операциями.
     const pairCount = Math.max(1, Math.min(100, data.pair_count))
-    const entries: Array<{ collection: string; record: Record<string, any>; payload: Record<string, any> }> = [
-      { collection: 'plints', record, payload: { ...data, id } },
-    ]
+    const entries: Array<{
+      collection: string
+      record: Record<string, any>
+      payload: Record<string, any>
+    }> = [{ collection: 'plints', record, payload: { ...data, id } }]
     for (let i = 0; i < pairCount; i++) {
       const pairId = generatePbId()
       const pairNumber = startNumber + i
@@ -93,10 +95,7 @@ export function usePlints() {
   async function remove(id: string) {
     const pairCount = await db.pairs.where('plint').equals(id).count()
     if (pairCount > 0) {
-      throw new Error(
-        `Нельзя удалить плинт: у него ${pairCount} пар. ` +
-        `Сначала удалите пары.`
-      )
+      throw new Error(`Нельзя удалить плинт: у него ${pairCount} пар. ` + `Сначала удалите пары.`)
     }
     await saveDelete('plints', id)
     await load()

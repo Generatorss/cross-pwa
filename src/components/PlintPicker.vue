@@ -3,7 +3,13 @@ import { ref, onMounted, computed } from 'vue'
 import { db } from '@/db'
 import { pb } from '@/api/pocketbase'
 
-interface PlintPath { object: string; cabinet: string; rack: string; box: string; plint: string }
+interface PlintPath {
+  object: string
+  cabinet: string
+  rack: string
+  box: string
+  plint: string
+}
 
 const props = defineProps<{ modelValue: string; disabled?: boolean; persistKey?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -18,13 +24,21 @@ function getPersisted(key: string): PlintPath {
     const raw = localStorage.getItem(getStorageKey(key))
     if (raw) {
       const p = JSON.parse(raw)
-      return { object: p.object || '', cabinet: p.cabinet || '', rack: p.rack || '', box: p.box || '', plint: p.plint || '' }
+      return {
+        object: p.object || '',
+        cabinet: p.cabinet || '',
+        rack: p.rack || '',
+        box: p.box || '',
+        plint: p.plint || '',
+      }
     }
   } catch {}
   return { object: '', cabinet: '', rack: '', box: '', plint: '' }
 }
 function savePersisted(key: string, path: PlintPath) {
-  try { localStorage.setItem(getStorageKey(key), JSON.stringify(path)) } catch {}
+  try {
+    localStorage.setItem(getStorageKey(key), JSON.stringify(path))
+  } catch {}
 }
 
 const objects = ref<any[]>([])
@@ -51,10 +65,14 @@ function persistPath() {
 }
 
 async function loadCabinets() {
-  cabinets.value = selObject.value ? await db.cabinets.where('object').equals(selObject.value).toArray() : []
+  cabinets.value = selObject.value
+    ? await db.cabinets.where('object').equals(selObject.value).toArray()
+    : []
 }
 async function loadRacks() {
-  racks.value = selCabinet.value ? await db.racks.where('cabinet').equals(selCabinet.value).toArray() : []
+  racks.value = selCabinet.value
+    ? await db.racks.where('cabinet').equals(selCabinet.value).toArray()
+    : []
 }
 async function loadBoxes() {
   boxes.value = selRack.value ? await db.boxes.where('rack').equals(selRack.value).toArray() : []
@@ -67,19 +85,20 @@ async function loadPlints() {
 async function restoreFromPersisted() {
   if (selObject.value) {
     await loadCabinets()
-    if (selCabinet.value && !cabinets.value.some(c => c.id === selCabinet.value)) selCabinet.value = ''
+    if (selCabinet.value && !cabinets.value.some((c) => c.id === selCabinet.value))
+      selCabinet.value = ''
   }
   if (selCabinet.value) {
     await loadRacks()
-    if (selRack.value && !racks.value.some(r => r.id === selRack.value)) selRack.value = ''
+    if (selRack.value && !racks.value.some((r) => r.id === selRack.value)) selRack.value = ''
   }
   if (selRack.value) {
     await loadBoxes()
-    if (selBox.value && !boxes.value.some(b => b.id === selBox.value)) selBox.value = ''
+    if (selBox.value && !boxes.value.some((b) => b.id === selBox.value)) selBox.value = ''
   }
   if (selBox.value) {
     await loadPlints()
-    if (selPlint.value && !plints.value.some(p => p.id === selPlint.value)) selPlint.value = ''
+    if (selPlint.value && !plints.value.some((p) => p.id === selPlint.value)) selPlint.value = ''
   }
   persistPath()
   // Эмитим актуальный плинт — чтобы родитель (v-model) получил значение
@@ -120,21 +139,27 @@ onMounted(async () => {
 })
 
 async function onObjectChange() {
-  selCabinet.value = ''; selRack.value = ''; selBox.value = ''; selPlint.value = ''
+  selCabinet.value = ''
+  selRack.value = ''
+  selBox.value = ''
+  selPlint.value = ''
   cabinets.value = racks.value = boxes.value = plints.value = []
   emit('update:modelValue', '')
   persistPath()
   if (selObject.value) await loadCabinets()
 }
 async function onCabinetChange() {
-  selRack.value = ''; selBox.value = ''; selPlint.value = ''
+  selRack.value = ''
+  selBox.value = ''
+  selPlint.value = ''
   racks.value = boxes.value = plints.value = []
   emit('update:modelValue', '')
   persistPath()
   if (selCabinet.value) await loadRacks()
 }
 async function onRackChange() {
-  selBox.value = ''; selPlint.value = ''
+  selBox.value = ''
+  selPlint.value = ''
   boxes.value = plints.value = []
   emit('update:modelValue', '')
   persistPath()
@@ -179,9 +204,16 @@ function onPlintChange() {
 </template>
 
 <style scoped>
-.plint-picker { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.plint-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
 .plint-picker select {
-  padding: 0.3rem 0.5rem; border: 1px solid #cbd5e1;
-  border-radius: 6px; font-size: 0.85rem; min-width: 110px;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  min-width: 110px;
 }
 </style>

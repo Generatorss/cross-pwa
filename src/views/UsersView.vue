@@ -87,9 +87,18 @@ function openCreate() {
 }
 
 async function submitCreate() {
-  if (!form.value.email.trim()) { alert('Введите email'); return }
-  if (form.value.password.length < 8) { alert('Пароль не менее 8 символов'); return }
-  if (form.value.password !== form.value.passwordConfirm) { alert('Пароли не совпадают'); return }
+  if (!form.value.email.trim()) {
+    alert('Введите email')
+    return
+  }
+  if (form.value.password.length < 8) {
+    alert('Пароль не менее 8 символов')
+    return
+  }
+  if (form.value.password !== form.value.passwordConfirm) {
+    alert('Пароли не совпадают')
+    return
+  }
 
   saving.value = true
   try {
@@ -130,18 +139,26 @@ async function submitCreate() {
 }
 
 async function changeRole(user: UserRecord, role: string) {
-  if (user.id === currentUserId.value) { alert('Нельзя изменить роль самому себе'); return }
+  if (user.id === currentUserId.value) {
+    alert('Нельзя изменить роль самому себе')
+    return
+  }
   workingId.value = user.id
   try {
     await pb.collection('users').update(user.id, { role })
     await load()
   } catch (e: any) {
     alert(`Ошибка: ${e?.message || e}`)
-  } finally { workingId.value = null }
+  } finally {
+    workingId.value = null
+  }
 }
 
 async function removeUser(user: UserRecord) {
-  if (user.id === currentUserId.value) { alert('Нельзя удалить самого себя'); return }
+  if (user.id === currentUserId.value) {
+    alert('Нельзя удалить самого себя')
+    return
+  }
   if (!confirm(`Удалить пользователя ${user.email}?`)) return
   workingId.value = user.id
   try {
@@ -149,7 +166,9 @@ async function removeUser(user: UserRecord) {
     await load()
   } catch (e: any) {
     alert(`Ошибка: ${e?.message || e}`)
-  } finally { workingId.value = null }
+  } finally {
+    workingId.value = null
+  }
 }
 </script>
 
@@ -157,9 +176,7 @@ async function removeUser(user: UserRecord) {
   <div class="users-view">
     <p class="hint">Управление пользователями системы. Доступно только администраторам.</p>
 
-    <div v-if="!isAdmin" class="status">
-      Только администратор может управлять пользователями.
-    </div>
+    <div v-if="!isAdmin" class="status">Только администратор может управлять пользователями.</div>
 
     <template v-else>
       <div class="head">
@@ -169,19 +186,30 @@ async function removeUser(user: UserRecord) {
       </div>
 
       <form v-if="showForm" class="create-form" @submit.prevent="submitCreate">
-        <label>Email
+        <label
+          >Email
           <input v-model="form.email" type="email" required />
         </label>
-        <label>Имя сотрудника
-          <input v-model="form.name" type="text" maxlength="100" autocomplete="off" placeholder="Необязательно" />
+        <label
+          >Имя сотрудника
+          <input
+            v-model="form.name"
+            type="text"
+            maxlength="100"
+            autocomplete="off"
+            placeholder="Необязательно"
+          />
         </label>
-        <label>Пароль
+        <label
+          >Пароль
           <input v-model="form.password" type="password" required minlength="8" />
         </label>
-        <label>Подтверждение пароля
+        <label
+          >Подтверждение пароля
           <input v-model="form.passwordConfirm" type="password" required />
         </label>
-        <label>Роль
+        <label
+          >Роль
           <select v-model="form.role">
             <option v-for="r in ROLES" :key="r.value" :value="r.value">{{ r.label }}</option>
           </select>
@@ -226,7 +254,9 @@ async function removeUser(user: UserRecord) {
                 class="btn-link danger"
                 :disabled="workingId === u.id"
                 @click="removeUser(u)"
-              >Удалить</button>
+              >
+                Удалить
+              </button>
             </td>
           </tr>
         </tbody>
@@ -236,27 +266,101 @@ async function removeUser(user: UserRecord) {
 </template>
 
 <style scoped>
-.users-view { display: flex; flex-direction: column; gap: 1rem; }
-.hint { color: #64748b; font-size: 0.9rem; }
-.head { display: flex; justify-content: space-between; align-items: center; }
+.users-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.9rem;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
 .create-form {
-  display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end;
-  padding: 0.9rem; background: #f8fafc; border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+  padding: 0.9rem;
+  background: #f8fafc;
+  border-radius: 8px;
 }
-.create-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: #334155; }
-.create-form input, .create-form select {
-  padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;
+.create-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: #334155;
 }
-.btn-primary { padding: 0.45rem 0.9rem; background: #1e40af; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: wait; }
-.btn-link { background: none; border: none; cursor: pointer; color: #1e40af; }
-.btn-link.danger { color: #b91c1c; }
-.btn-link:disabled { opacity: 0.4; cursor: wait; }
-.status { color: #64748b; font-size: 0.9rem; }
-.error { color: #b91c1c; font-size: 0.85rem; }
-.users-table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
-.users-table th, .users-table td { padding: 0.5rem 0.75rem; border-bottom: 1px solid #e2e8f0; text-align: left; font-size: 0.9rem; }
-.users-table th { background: #f1f5f9; font-weight: 600; }
-.users-table select { padding: 0.3rem 0.5rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.85rem; }
-.actions { text-align: right; }
+.create-form input,
+.create-form select {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+.btn-primary {
+  padding: 0.45rem 0.9rem;
+  background: #1e40af;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.btn-link {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #1e40af;
+}
+.btn-link.danger {
+  color: #b91c1c;
+}
+.btn-link:disabled {
+  opacity: 0.4;
+  cursor: wait;
+}
+.status {
+  color: #64748b;
+  font-size: 0.9rem;
+}
+.error {
+  color: #b91c1c;
+  font-size: 0.85rem;
+}
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.users-table th,
+.users-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+  font-size: 0.9rem;
+}
+.users-table th {
+  background: #f1f5f9;
+  font-weight: 600;
+}
+.users-table select {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+.actions {
+  text-align: right;
+}
 </style>

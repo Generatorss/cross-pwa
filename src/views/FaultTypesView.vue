@@ -56,7 +56,7 @@ async function remove(id: string) {
   if (used > 0) {
     alert(
       `Нельзя удалить тип неисправности: он используется в ${used} записях о неисправностях. ` +
-      `Сначала удалите эти записи.`
+        `Сначала удалите эти записи.`
     )
     return
   }
@@ -103,8 +103,8 @@ onMounted(async () => {
 
     <p class="hint">
       Типы неисправностей пар и жил: обрыв, замыкание, низкое сопротивление изоляции и т.д.
-      Добавляйте по мере необходимости — этот справочник используется при внесении
-      неисправностей на парах.
+      Добавляйте по мере необходимости — этот справочник используется при внесении неисправностей на
+      парах.
     </p>
 
     <p v-if="!canEdit" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
@@ -117,7 +117,11 @@ onMounted(async () => {
 
     <table v-if="crud.items.value.length">
       <thead>
-        <tr><th>Название</th><th>Примечания</th><th></th></tr>
+        <tr>
+          <th>Название</th>
+          <th>Примечания</th>
+          <th></th>
+        </tr>
       </thead>
       <tbody>
         <tr v-for="f in crud.items.value" :key="f.id">
@@ -135,17 +139,75 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
-.actions { display: flex; gap: 0.5rem; align-items: center; }
-.badge { background: #fbbf24; padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.85rem; }
-.hint { color: #64748b; font-size: 0.85rem; margin-bottom: 0.75rem; max-width: 800px; }
-.form { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.form input { padding: 0.4rem; border: 1px solid #ccc; border-radius: 6px; }
-.form button { padding: 0.4rem 0.8rem; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }
-table { width: 100%; border-collapse: collapse; }
-th, td { border-bottom: 1px solid #e5e7eb; padding: 0.5rem; text-align: left; }
-.row-actions { white-space: nowrap; }
-.row-actions button { border: none; background: none; cursor: pointer; font-size: 1.1rem; }
-.sync-status { color: #475569; font-size: 0.9rem; margin-bottom: 0.5rem; }
-.readonly-hint { color: #94a3b8; font-size: 0.85rem; font-style: italic; margin-bottom: 0.5rem; }
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.badge {
+  background: #fbbf24;
+  padding: 0.2rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.85rem;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.85rem;
+  margin-bottom: 0.75rem;
+  max-width: 800px;
+}
+.form {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.form input {
+  padding: 0.4rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+.form button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid #ccc;
+  background: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  border-bottom: 1px solid #e5e7eb;
+  padding: 0.5rem;
+  text-align: left;
+}
+.row-actions {
+  white-space: nowrap;
+}
+.row-actions button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 1.1rem;
+}
+.sync-status {
+  color: #475569;
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+}
+.readonly-hint {
+  color: #94a3b8;
+  font-size: 0.85rem;
+  font-style: italic;
+  margin-bottom: 0.5rem;
+}
 </style>

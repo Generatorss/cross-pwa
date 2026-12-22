@@ -1,5 +1,4 @@
 <script setup lang="ts">
-
 import { db } from '@/db'
 import { pb } from '@/api/pocketbase'
 import { ref, onMounted, computed, watch } from 'vue'
@@ -27,7 +26,13 @@ function getStorageKey(key: string): string {
   return `pairPicker:${uid}:${key}`
 }
 
-function getPersisted(key: string): { object: string; cabinet: string; rack: string; box: string; plint: string } {
+function getPersisted(key: string): {
+  object: string
+  cabinet: string
+  rack: string
+  box: string
+  plint: string
+} {
   try {
     const raw = localStorage.getItem(getStorageKey(key))
     if (raw) {
@@ -44,7 +49,10 @@ function getPersisted(key: string): { object: string; cabinet: string; rack: str
   return { object: '', cabinet: '', rack: '', box: '', plint: '' }
 }
 
-function savePersisted(key: string, path: { object: string; cabinet: string; rack: string; box: string; plint: string }) {
+function savePersisted(
+  key: string,
+  path: { object: string; cabinet: string; rack: string; box: string; plint: string }
+) {
   try {
     localStorage.setItem(getStorageKey(key), JSON.stringify(path))
   } catch {}
@@ -76,9 +84,9 @@ function persistPath() {
 }
 
 function pairLabel(pair: any): string {
-  const plint = plints.value.find(p => p.id === pair.plint)
-  const box = boxes.value.find(b => b.id === plint?.box)
-  const rack = racks.value.find(r => r.id === box?.rack)
+  const plint = plints.value.find((p) => p.id === pair.plint)
+  const box = boxes.value.find((b) => b.id === plint?.box)
+  const rack = racks.value.find((r) => r.id === box?.rack)
   const globalNum = Number(pair.pair_number || 0)
   return `${boxShortLabel(rack, box)}-${String(globalNum).padStart(2, '0')}`
 }
@@ -105,39 +113,34 @@ async function loadRacks() {
     : []
 }
 async function loadBoxes() {
-  boxes.value = selRack.value
-    ? await db.boxes.where('rack').equals(selRack.value).toArray()
-    : []
+  boxes.value = selRack.value ? await db.boxes.where('rack').equals(selRack.value).toArray() : []
 }
 async function loadPlints() {
-  plints.value = selBox.value
-    ? await db.plints.where('box').equals(selBox.value).toArray()
-    : []
+  plints.value = selBox.value ? await db.plints.where('box').equals(selBox.value).toArray() : []
   plints.value.sort((a, b) => (parseInt(a.number, 10) || 0) - (parseInt(b.number, 10) || 0))
 }
 async function loadPairs() {
-  pairs.value = selPlint.value
-    ? await db.pairs.where('plint').equals(selPlint.value).toArray()
-    : []
+  pairs.value = selPlint.value ? await db.pairs.where('plint').equals(selPlint.value).toArray() : []
   pairs.value.sort((a, b) => Number(a.pair_number || 0) - Number(b.pair_number || 0))
 }
 
 async function restoreFromPersisted() {
   if (selObject.value) {
     await loadCabinets()
-    if (selCabinet.value && !cabinets.value.some(c => c.id === selCabinet.value)) selCabinet.value = ''
+    if (selCabinet.value && !cabinets.value.some((c) => c.id === selCabinet.value))
+      selCabinet.value = ''
   }
   if (selCabinet.value) {
     await loadRacks()
-    if (selRack.value && !racks.value.some(r => r.id === selRack.value)) selRack.value = ''
+    if (selRack.value && !racks.value.some((r) => r.id === selRack.value)) selRack.value = ''
   }
   if (selRack.value) {
     await loadBoxes()
-    if (selBox.value && !boxes.value.some(b => b.id === selBox.value)) selBox.value = ''
+    if (selBox.value && !boxes.value.some((b) => b.id === selBox.value)) selBox.value = ''
   }
   if (selBox.value) {
     await loadPlints()
-    if (selPlint.value && !plints.value.some(p => p.id === selPlint.value)) selPlint.value = ''
+    if (selPlint.value && !plints.value.some((p) => p.id === selPlint.value)) selPlint.value = ''
   }
   if (selPlint.value) {
     await loadPairs()
@@ -274,19 +277,25 @@ async function applyCabinetRestriction() {
 }
 
 // Наблюдатель размещён после всех объявлений: setup не должен трогать ref/props до создания.
-watch(() => props.restrictToCabinet, async (newCab) => {
-  if (!newCab) return
-  if (await applyCabinetRestriction()) emit('update:modelValue', '')
-})
+watch(
+  () => props.restrictToCabinet,
+  async (newCab) => {
+    if (!newCab) return
+    if (await applyCabinetRestriction()) emit('update:modelValue', '')
+  }
+)
 
 // Внешний modelValue (открытие другой жилы в той же форме) должен отображаться в полях.
-watch(() => props.modelValue, async (pairId) => {
-  if (!pairId) return
-  selPair.value = pairId
-  if (selPlint.value && pairs.value.some(p => p.id === pairId)) return
-  await resolveFromModelValue()
-}, { flush: 'post' })
-
+watch(
+  () => props.modelValue,
+  async (pairId) => {
+    if (!pairId) return
+    selPair.value = pairId
+    if (selPlint.value && pairs.value.some((p) => p.id === pairId)) return
+    await resolveFromModelValue()
+  },
+  { flush: 'post' }
+)
 </script>
 
 <template>
@@ -295,7 +304,11 @@ watch(() => props.modelValue, async (pairId) => {
       <option value="">Объект</option>
       <option v-for="o in objects" :key="o.id" :value="o.id">{{ o.name || o.id }}</option>
     </select>
-    <select v-model="selCabinet" :disabled="disabled || locked || !selObject" @change="onCabinetChange">
+    <select
+      v-model="selCabinet"
+      :disabled="disabled || locked || !selObject"
+      @change="onCabinetChange"
+    >
       <option value="">Шкаф</option>
       <option v-for="c in cabinets" :key="c.id" :value="c.id">{{ c.name || c.id }}</option>
     </select>
@@ -313,18 +326,19 @@ watch(() => props.modelValue, async (pairId) => {
     </select>
     <select v-model="selPair" :disabled="disabled || locked || !selPlint" @change="onPairChange">
       <option value="">Пара</option>
-      <option
-        v-for="p in pairs"
-        :key="p.id"
-        :value="p.id"
-        :disabled="isDisabled(p)"
-        >{{ pairLabel(p) }}{{ pairUsageLabel(p) }}</option>
+      <option v-for="p in pairs" :key="p.id" :value="p.id" :disabled="isDisabled(p)">
+        {{ pairLabel(p) }}{{ pairUsageLabel(p) }}
+      </option>
     </select>
   </div>
 </template>
 
 <style scoped>
-.pair-picker { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pair-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
 .pair-picker select {
   padding: 0.3rem 0.5rem;
   border: 1px solid #cbd5e1;

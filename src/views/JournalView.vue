@@ -45,9 +45,7 @@ watch(selectedCabinet, async (cabinetId) => {
     const racks = await db.racks.where('cabinet').equals(cabinetId).toArray()
     const rackById = new Map(racks.map((r: any) => [r.id, r]))
     const rackIds = racks.map((r: any) => r.id)
-    const boxes = rackIds.length
-      ? await db.boxes.where('rack').anyOf(rackIds).toArray()
-      : []
+    const boxes = rackIds.length ? await db.boxes.where('rack').anyOf(rackIds).toArray() : []
 
     const items: BoxWithRack[] = boxes.map((box: any) => {
       const rack = rackById.get(box.rack)
@@ -69,8 +67,14 @@ watch(selectedCabinet, async (cabinetId) => {
 })
 
 async function generate() {
-  if (!selectedCabinet.value) { alert('Выберите шкаф.'); return }
-  if (!boxesWithRack.value.length) { alert('В выбранном шкафу нет боксов.'); return }
+  if (!selectedCabinet.value) {
+    alert('Выберите шкаф.')
+    return
+  }
+  if (!boxesWithRack.value.length) {
+    alert('В выбранном шкафу нет боксов.')
+    return
+  }
   generating.value = true
   try {
     await downloadCabinetJournal(
@@ -89,8 +93,14 @@ async function generate() {
 }
 
 async function generatePdf() {
-  if (!selectedCabinet.value) { alert('Выберите шкаф.'); return }
-  if (!boxesWithRack.value.length) { alert('В выбранном шкафу нет боксов.'); return }
+  if (!selectedCabinet.value) {
+    alert('Выберите шкаф.')
+    return
+  }
+  if (!boxesWithRack.value.length) {
+    alert('В выбранном шкафу нет боксов.')
+    return
+  }
   generatingPdf.value = true
   try {
     await downloadCabinetJournalPdf(selectedCabinet.value)
@@ -111,7 +121,10 @@ async function generatePdf() {
     <div class="controls">
       <label>
         Шкаф:
-        <select v-model="selectedCabinet" :disabled="loadingCabinets || generating || generatingPdf">
+        <select
+          v-model="selectedCabinet"
+          :disabled="loadingCabinets || generating || generatingPdf"
+        >
           <option value="">— выберите —</option>
           <option v-for="c in cabinets" :key="c.id" :value="c.id">
             {{ c.name || c.id }}
@@ -142,7 +155,11 @@ async function generatePdf() {
           Добавить обложку
         </label>
         <label class="picker-option">
-          <input type="checkbox" v-model="includeSchedule" :disabled="generating || generatingPdf" />
+          <input
+            type="checkbox"
+            v-model="includeSchedule"
+            :disabled="generating || generatingPdf"
+          />
           Добавить расписание
         </label>
         <label class="picker-option">
@@ -163,11 +180,7 @@ async function generatePdf() {
       </div>
 
       <div class="actions-row">
-        <button
-          class="generate-btn"
-          :disabled="generating || generatingPdf"
-          @click="generate"
-        >
+        <button class="generate-btn" :disabled="generating || generatingPdf" @click="generate">
           {{ generating ? 'Формирование…' : 'Сформировать Excel' }}
         </button>
         <button
@@ -183,21 +196,56 @@ async function generatePdf() {
 </template>
 
 <style scoped>
-.journal-view { display: flex; flex-direction: column; gap: 1rem; }
-.hint { color: #64748b; font-size: 0.9rem; }
-.controls { display: flex; gap: 1rem; align-items: center; }
-.controls select { padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; min-width: 240px; }
-.status { color: #334155; font-size: 0.9rem; }
-.boxes-list { list-style: none; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.5rem 0; }
-.boxes-list li { padding: 0.25rem 0; }
+.journal-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.9rem;
+}
+.controls {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+.controls select {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  min-width: 240px;
+}
+.status {
+  color: #334155;
+  font-size: 0.9rem;
+}
+.boxes-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0;
+}
+.boxes-list li {
+  padding: 0.25rem 0;
+}
 .options {
-  display: flex; flex-direction: column; gap: 0.5rem;
-  padding: 0.75rem; background: #f8fafc; border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: #f8fafc;
+  border-radius: 8px;
   align-items: flex-start;
 }
 .picker-option {
-  display: flex; align-items: center; gap: 0.4rem;
-  font-size: 0.85rem; color: #334155; cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: #334155;
+  cursor: pointer;
 }
 .template-edit-btn {
   padding: 0.3rem 0.7rem;
@@ -208,16 +256,33 @@ async function generatePdf() {
   cursor: pointer;
   font-size: 0.85rem;
 }
-.template-edit-btn:hover { background: #eff6ff; }
-.actions-row { display: flex; gap: 0.6rem; }
+.template-edit-btn:hover {
+  background: #eff6ff;
+}
+.actions-row {
+  display: flex;
+  gap: 0.6rem;
+}
 .generate-btn {
   padding: 0.5rem 1rem;
-  background: #1e40af; color: #fff;
-  border: none; border-radius: 6px;
-  cursor: pointer; font-size: 0.95rem;
+  background: #1e40af;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.95rem;
 }
-.generate-btn:disabled { opacity: 0.5; cursor: wait; }
-.generate-btn:hover:not(:disabled) { background: #1d4ed8; }
-.generate-pdf { background: #b91c1c; }
-.generate-pdf:hover:not(:disabled) { background: #991b1b; }
+.generate-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.generate-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+.generate-pdf {
+  background: #b91c1c;
+}
+.generate-pdf:hover:not(:disabled) {
+  background: #991b1b;
+}
 </style>

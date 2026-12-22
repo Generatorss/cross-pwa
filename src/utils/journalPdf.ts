@@ -46,24 +46,27 @@ async function ensureFont(doc: jsPDF): Promise<void> {
   doc.setFont('PTSans', 'normal')
 }
 
-export async function downloadCabinetJournalPdf(cabinetId: string, usePicker = false): Promise<void> {
+export async function downloadCabinetJournalPdf(
+  cabinetId: string,
+  usePicker = false
+): Promise<void> {
   const cabinet: any = await db.cabinets.get(cabinetId)
   if (!cabinet) throw new Error('Шкаф не найден')
 
   const racks: any[] = await db.racks.where('cabinet').equals(cabinetId).toArray()
-  const rackIds = racks.map(r => r.id)
-  const boxes: any[] = rackIds.length
-    ? await db.boxes.where('rack').anyOf(rackIds).toArray()
-    : []
+  const rackIds = racks.map((r) => r.id)
+  const boxes: any[] = rackIds.length ? await db.boxes.where('rack').anyOf(rackIds).toArray() : []
   if (!boxes.length) throw new Error('В шкафу нет боксов')
 
   boxes.sort((a, b) => {
-    const ra = racks.find(r => r.id === a.rack)
-    const rb = racks.find(r => r.id === b.rack)
+    const ra = racks.find((r) => r.id === a.rack)
+    const rb = racks.find((r) => r.id === b.rack)
     const an = parseInt(String(ra?.name || '').match(/(\d+)\s*$/)?.[1] || '0', 10)
     const bn = parseInt(String(rb?.name || '').match(/(\d+)\s*$/)?.[1] || '0', 10)
     if (an !== bn) return an - bn
-    return String(a.number || '').localeCompare(String(b.number || ''), undefined, { numeric: true })
+    return String(a.number || '').localeCompare(String(b.number || ''), undefined, {
+      numeric: true,
+    })
   })
 
   const pages: PageSpec[] = []
@@ -73,7 +76,9 @@ export async function downloadCabinetJournalPdf(cabinetId: string, usePicker = f
     const totalPages = Math.max(1, Math.ceil(data.pairCount / 100))
     for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
       const startNum = pageIdx * 100
-      const pagePairs = data.rows.filter(r => r.pairNumber >= startNum && r.pairNumber < startNum + 100)
+      const pagePairs = data.rows.filter(
+        (r) => r.pairNumber >= startNum && r.pairNumber < startNum + 100
+      )
       if (!pagePairs.length) continue
       pages.push({
         data,
@@ -177,8 +182,8 @@ async function drawPage(doc: jsPDF, spec: PageSpec, pageNum: number, totalPages:
 
   // === Пропорции колонок как в Excel: 22 / 4 / 13 (+ зазор 2) ===
   const UNITS = { name: 22, num: 4, addr: 13, gap: 2 }
-  const BLOCK_UNITS = UNITS.name + UNITS.num + UNITS.addr + UNITS.gap  // 41
-  const TABLE_UNITS = UNITS.name + UNITS.num + UNITS.addr             // 39
+  const BLOCK_UNITS = UNITS.name + UNITS.num + UNITS.addr + UNITS.gap // 41
+  const TABLE_UNITS = UNITS.name + UNITS.num + UNITS.addr // 39
 
   const blockW = usableW / 4
   const gap = blockW * (UNITS.gap / BLOCK_UNITS)
@@ -192,7 +197,7 @@ async function drawPage(doc: jsPDF, spec: PageSpec, pageNum: number, totalPages:
     const blockPairs = pagePairs.slice(b * 25, (b + 1) * 25)
     if (!blockPairs.length) continue
 
-    const body: string[][] = blockPairs.map(p => [
+    const body: string[][] = blockPairs.map((p) => [
       p.name,
       String(p.pairNumber).padStart(2, '0'),
       p.address,

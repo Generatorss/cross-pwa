@@ -1,4 +1,10 @@
-import { db, type OutboxItem, type OutboxOperation, type ChangeLogEntry, type ChangeLogOp } from '@/db'
+import {
+  db,
+  type OutboxItem,
+  type OutboxOperation,
+  type ChangeLogEntry,
+  type ChangeLogOp,
+} from '@/db'
 import { generatePbId } from '@/utils/id'
 import { pb } from '@/api/pocketbase'
 
@@ -53,7 +59,7 @@ async function writeChangeLog(
     before,
     after,
     user_id: userId,
-    user_email: userEmail,     // ← NEW
+    user_email: userEmail, // ← NEW
     device_id: deviceId,
     ...(comment ? { comment } : {}),
   }
@@ -62,15 +68,25 @@ async function writeChangeLog(
 }
 
 async function pendingFor(collection: string, recordId: string): Promise<OutboxItem[]> {
-  return db.outbox.where('[collection+recordId+status]').equals([collection, recordId, 'pending']).toArray()
+  return db.outbox
+    .where('[collection+recordId+status]')
+    .equals([collection, recordId, 'pending'])
+    .toArray()
 }
 
 async function assertNoUnresolvedOperation(collection: string, recordId: string) {
-  const unresolved = await db.outbox.where('collection').equals(collection).and((item) =>
-    item.recordId === recordId && (item.status === 'conflicted' || item.status === 'failed')
-  ).first()
+  const unresolved = await db.outbox
+    .where('collection')
+    .equals(collection)
+    .and(
+      (item) =>
+        item.recordId === recordId && (item.status === 'conflicted' || item.status === 'failed')
+    )
+    .first()
   if (unresolved) {
-    throw new Error(`Для ${collection}/${recordId} есть неразрешённая операция (${unresolved.status}). Сначала разберите конфликт синхронизации.`)
+    throw new Error(
+      `Для ${collection}/${recordId} есть неразрешённая операция (${unresolved.status}). Сначала разберите конфликт синхронизации.`
+    )
   }
 }
 
@@ -135,15 +151,26 @@ async function queueUpdate(
   await addOperation(collection, recordId, 'update', patch, now, baseUpdated)
 }
 
-async function queueDelete(collection: string, recordId: string, now: string, baseUpdated?: string) {
+async function queueDelete(
+  collection: string,
+  recordId: string,
+  now: string,
+  baseUpdated?: string
+) {
   await assertNoUnresolvedOperation(collection, recordId)
   const pending = await pendingFor(collection, recordId)
   // A local create that has never reached the server can be cancelled completely.
   if (pending.some((item) => item.operation === 'create')) {
-    await db.outbox.where('[collection+recordId+status]').equals([collection, recordId, 'pending']).delete()
+    await db.outbox
+      .where('[collection+recordId+status]')
+      .equals([collection, recordId, 'pending'])
+      .delete()
     return
   }
-  await db.outbox.where('[collection+recordId+status]').equals([collection, recordId, 'pending']).delete()
+  await db.outbox
+    .where('[collection+recordId+status]')
+    .equals([collection, recordId, 'pending'])
+    .delete()
   await addOperation(collection, recordId, 'delete', { id: recordId }, now, baseUpdated)
 }
 
@@ -193,11 +220,7 @@ export async function saveUpdate(
   })
 }
 
-export async function saveDelete(
-  collection: string,
-  id: string,
-  now = new Date().toISOString()
-) {
+export async function saveDelete(collection: string, id: string, now = new Date().toISOString()) {
   const table = db.table(collection)
   await db.transaction('rw', table, db.outbox, db.meta, db.changeLog, async () => {
     const current = await table.get(id)

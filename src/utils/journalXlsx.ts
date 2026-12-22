@@ -3,7 +3,9 @@ import { db } from '@/db'
 import { buildBoxData, type JournalBoxData, type JournalPairRow } from './journalData'
 import { buildLegendLinks, formatLegendLinks, fmtRange } from './journalLegend'
 import {
-  applyTemplateToWorksheet, cloneWorksheet, applyCoverTemplate,
+  applyTemplateToWorksheet,
+  cloneWorksheet,
+  applyCoverTemplate,
   type CoverContext,
 } from './journalTemplate'
 import { pb } from '@/api/pocketbase'
@@ -23,10 +25,21 @@ const BLOCK_START_COLS = [1, 5, 9, 13]
 
 function setupColumnsAndPage(ws: ExcelJS.Worksheet) {
   const widths: Record<string, number> = {
-    A: 22, B: 4, C: 13, D: 2,
-    E: 22, F: 4, G: 13, H: 2,
-    I: 22, J: 4, K: 13, L: 2,
-    M: 22, N: 4, O: 13,
+    A: 22,
+    B: 4,
+    C: 13,
+    D: 2,
+    E: 22,
+    F: 4,
+    G: 13,
+    H: 2,
+    I: 22,
+    J: 4,
+    K: 13,
+    L: 2,
+    M: 22,
+    N: 4,
+    O: 13,
   }
   for (const [col, w] of Object.entries(widths)) {
     ws.getColumn(col).width = w
@@ -164,7 +177,9 @@ async function addBoxSheet(
   }
 }
 
-async function loadActiveTemplateBuffer(type: TemplateType = 'journal_page'): Promise<ArrayBuffer | null> {
+async function loadActiveTemplateBuffer(
+  type: TemplateType = 'journal_page'
+): Promise<ArrayBuffer | null> {
   try {
     const tpl = await getActiveTemplate(type)
     if (!tpl) return null
@@ -178,11 +193,7 @@ async function loadActiveTemplateBuffer(type: TemplateType = 'journal_page'): Pr
   }
 }
 
-async function addCoverSheet(
-  wb: ExcelJS.Workbook,
-  cabinet: any,
-  object: any
-): Promise<void> {
+async function addCoverSheet(wb: ExcelJS.Workbook, cabinet: any, object: any): Promise<void> {
   const organization = await getSetting(SETTING_KEYS.ORGANIZATION, '')
   const userEmail = pb.authStore.model?.email || ''
   const now = new Date()
@@ -351,19 +362,19 @@ export async function downloadCabinetJournal(
   const object: any = cabinet.object ? await db.objects.get(cabinet.object) : null
 
   const racks: any[] = await db.racks.where('cabinet').equals(cabinetId).toArray()
-  const rackIds = racks.map(r => r.id)
-  const boxes: any[] = rackIds.length
-    ? await db.boxes.where('rack').anyOf(rackIds).toArray()
-    : []
+  const rackIds = racks.map((r) => r.id)
+  const boxes: any[] = rackIds.length ? await db.boxes.where('rack').anyOf(rackIds).toArray() : []
   if (!boxes.length) throw new Error('В шкафу нет боксов')
 
   boxes.sort((a, b) => {
-    const ra = racks.find(r => r.id === a.rack)
-    const rb = racks.find(r => r.id === b.rack)
+    const ra = racks.find((r) => r.id === a.rack)
+    const rb = racks.find((r) => r.id === b.rack)
     const an = parseInt(String(ra?.name || '').match(/(\d+)\s*$/)?.[1] || '0', 10)
     const bn = parseInt(String(rb?.name || '').match(/(\d+)\s*$/)?.[1] || '0', 10)
     if (an !== bn) return an - bn
-    return String(a.number || '').localeCompare(String(b.number || ''), undefined, { numeric: true })
+    return String(a.number || '').localeCompare(String(b.number || ''), undefined, {
+      numeric: true,
+    })
   })
 
   const boxDataList: JournalBoxData[] = []
@@ -411,14 +422,21 @@ export async function downloadCabinetJournal(
         applyTemplateToWorksheet(ws, data, headerText, legendText)
         continue
       } catch (e) {
-        console.error('Шаблон не применился для бокса', data.boxLabel, '— используется встроенный:', e)
+        console.error(
+          'Шаблон не применился для бокса',
+          data.boxLabel,
+          '— используется встроенный:',
+          e
+        )
       }
     }
 
     const pages = Math.max(1, Math.ceil(data.pairCount / 100))
     for (let pageIdx = 0; pageIdx < pages; pageIdx++) {
       const startNum = pageIdx * 100
-      const pagePairs = data.rows.filter(r => r.pairNumber >= startNum && r.pairNumber < startNum + 100)
+      const pagePairs = data.rows.filter(
+        (r) => r.pairNumber >= startNum && r.pairNumber < startNum + 100
+      )
       if (!pagePairs.length) continue
       const rangeStart = startNum
       const rangeEnd = Math.min(startNum + 99, data.pairCount - 1)
@@ -432,7 +450,11 @@ export async function downloadCabinetJournal(
   await saveWorkbook(wb, fileName, usePicker)
 }
 
-async function saveWorkbook(wb: ExcelJS.Workbook, fileName: string, usePicker: boolean): Promise<void> {
+async function saveWorkbook(
+  wb: ExcelJS.Workbook,
+  fileName: string,
+  usePicker: boolean
+): Promise<void> {
   const buffer = await wb.xlsx.writeBuffer()
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -447,7 +469,9 @@ async function saveWorkbook(wb: ExcelJS.Workbook, fileName: string, usePicker: b
           types: [
             {
               description: 'Excel',
-              accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] },
+              accept: {
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+              },
             },
           ],
         })

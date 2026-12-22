@@ -43,10 +43,12 @@ export async function resolveEntityName(
     case 'lines':
     case 'fault_types':
     case 'local_equipment':
-      return snap ? snapName(snap) : (await db.table(entity).get(entityId) as any)?.name || entityId
+      return snap
+        ? snapName(snap)
+        : ((await db.table(entity).get(entityId)) as any)?.name || entityId
 
     case 'boxes':
-      return snap ? snapName(snap) : (await db.boxes.get(entityId) as any)?.number || entityId
+      return snap ? snapName(snap) : ((await db.boxes.get(entityId)) as any)?.number || entityId
 
     case 'plints': {
       const plint = snap || (await db.plints.get(entityId))
@@ -57,7 +59,7 @@ export async function resolveEntityName(
       return resolvePairLabelById(entityId, snap)
 
     case 'cables':
-      return snap ? snapName(snap) : (await db.cables.get(entityId) as any)?.name || entityId
+      return snap ? snapName(snap) : ((await db.cables.get(entityId)) as any)?.name || entityId
 
     case 'cores': {
       const core = snap || (await db.cores.get(entityId))

@@ -5,7 +5,11 @@ import { db } from '@/db'
 import { saveCreate, saveUpdate, saveDelete } from '@/utils/outbox'
 import { generatePbId } from '@/utils/id'
 import { pb } from '@/api/pocketbase'
-import { buildCableStatsByCable, emptyCableStats, type CableCoreStats } from '@/utils/cableAccounting'
+import {
+  buildCableStatsByCable,
+  emptyCableStats,
+  type CableCoreStats,
+} from '@/utils/cableAccounting'
 
 const router = useRouter()
 const cables = ref<any[]>([])
@@ -98,8 +102,15 @@ async function resolveObjectsFromCabinets(): Promise<{ from_object: string; to_o
 }
 
 async function submit() {
-  if (!form.value.name.trim()) { alert('Введите название кабеля'); return }
-  if (form.value.from_cabinet && form.value.to_cabinet && form.value.from_cabinet === form.value.to_cabinet) {
+  if (!form.value.name.trim()) {
+    alert('Введите название кабеля')
+    return
+  }
+  if (
+    form.value.from_cabinet &&
+    form.value.to_cabinet &&
+    form.value.from_cabinet === form.value.to_cabinet
+  ) {
     alert('Начальный и конечный шкаф не могут совпадать.')
     return
   }
@@ -137,14 +148,19 @@ async function submit() {
         created: now,
         updated: now,
       }
-      await saveCreate('cables', record, {
-        id,
-        name: record.name,
-        from_cabinet: record.from_cabinet,
-        to_cabinet: record.to_cabinet,
-        from_object: record.from_object,
-        to_object: record.to_object,
-      }, now)
+      await saveCreate(
+        'cables',
+        record,
+        {
+          id,
+          name: record.name,
+          from_cabinet: record.from_cabinet,
+          to_cabinet: record.to_cabinet,
+          from_object: record.from_object,
+          to_object: record.to_object,
+        },
+        now
+      )
     }
     cancelForm()
     await load()
@@ -156,7 +172,10 @@ async function submit() {
 }
 
 async function remove(cable: any) {
-  if (!isAdmin()) { alert('Удаление доступно только администратору'); return }
+  if (!isAdmin()) {
+    alert('Удаление доступно только администратору')
+    return
+  }
 
   const stats = statsFor(cable.id)
   const msg = stats.total
@@ -227,7 +246,9 @@ function openCable(id: string) {
       </thead>
       <tbody>
         <tr v-for="c in cables" :key="c.id">
-          <td><a @click.prevent="openCable(c.id)" href="#">{{ c.name || c.id }}</a></td>
+          <td>
+            <a @click.prevent="openCable(c.id)" href="#">{{ c.name || c.id }}</a>
+          </td>
           <td>{{ cabinetLabel(c.from_cabinet) }}</td>
           <td>{{ cabinetLabel(c.to_cabinet) }}</td>
           <td class="num-col">{{ statsFor(c.id).pairsFrom }}</td>
@@ -243,28 +264,99 @@ function openCable(id: string) {
       </tbody>
     </table>
     <p v-if="cables.length" class="hint">
-      Пара вмещает до двух жил. «Пар от» и «Пар до» — число уникальных пар, занятых жилами кабеля на каждом конце.
-      «Подключено» — жилы, подключённые хотя бы с одного конца; «Свободно» — висящие жилы без пары.
+      Пара вмещает до двух жил. «Пар от» и «Пар до» — число уникальных пар, занятых жилами кабеля на
+      каждом конце. «Подключено» — жилы, подключённые хотя бы с одного конца; «Свободно» — висящие
+      жилы без пары.
     </p>
   </div>
 </template>
 
 <style scoped>
-.cables-view { display: flex; flex-direction: column; gap: 1rem; }
-.head { display: flex; justify-content: space-between; align-items: center; }
-.create-form { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem; background: #f8fafc; border-radius: 8px; }
-.create-form input, .create-form select { padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; min-width: 200px; }
-.btn-primary { padding: 0.45rem 0.9rem; background: #1e40af; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: wait; }
-.btn-link { background: none; border: none; cursor: pointer; color: #1e40af; margin-left: 0.5rem; }
-.btn-link.danger { color: #b91c1c; }
-.cables-table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
-.cables-table th, .cables-table td { padding: 0.5rem 0.75rem; border-bottom: 1px solid #e2e8f0; text-align: left; }
-.cables-table th { background: #f1f5f9; font-weight: 600; font-size: 0.85rem; }
-.cables-table a { color: #1e40af; text-decoration: none; }
-.cables-table a:hover { text-decoration: underline; }
-.num-col { text-align: center; color: #64748b; font-variant-numeric: tabular-nums; }
-.actions { text-align: right; }
-.empty { color: #64748b; }
-.hint { color: #64748b; font-size: 0.82rem; }
+.cables-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.create-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+.create-form input,
+.create-form select {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  min-width: 200px;
+}
+.btn-primary {
+  padding: 0.45rem 0.9rem;
+  background: #1e40af;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.btn-link {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #1e40af;
+  margin-left: 0.5rem;
+}
+.btn-link.danger {
+  color: #b91c1c;
+}
+.cables-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.cables-table th,
+.cables-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+.cables-table th {
+  background: #f1f5f9;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.cables-table a {
+  color: #1e40af;
+  text-decoration: none;
+}
+.cables-table a:hover {
+  text-decoration: underline;
+}
+.num-col {
+  text-align: center;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+.actions {
+  text-align: right;
+}
+.empty {
+  color: #64748b;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.82rem;
+}
 </style>

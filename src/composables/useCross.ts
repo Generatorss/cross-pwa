@@ -27,7 +27,7 @@ export function useCross(pairId: string) {
         db.cross_connections.where('to_pair').equals(pairId).toArray(),
       ])
       const seen = new Set<string>()
-      connections.value = [...asFrom, ...asTo].filter(c => {
+      connections.value = [...asFrom, ...asTo].filter((c) => {
         if (seen.has(c.id)) return false
         seen.add(c.id)
         return true

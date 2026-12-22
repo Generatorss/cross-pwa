@@ -1,7 +1,20 @@
 import Dexie, { type Table } from 'dexie'
 import type {
-  DbObject, Cabinet, Rack, Box, Plint, Pair, Cable, Core,
-  CrossConnection, FaultType, Fault, LocalEquipment, SettingEntry, ChangeLogEntry, ChangeLogOp
+  DbObject,
+  Cabinet,
+  Rack,
+  Box,
+  Plint,
+  Pair,
+  Cable,
+  Core,
+  CrossConnection,
+  FaultType,
+  Fault,
+  LocalEquipment,
+  SettingEntry,
+  ChangeLogEntry,
+  ChangeLogOp,
 } from './types'
 
 // Экспортируем типы, чтобы другие файлы могли импортировать их из '@/db'
@@ -68,66 +81,78 @@ export class CrossDB extends Dexie {
     this.version(5).stores({
       faults: 'id, pair, wire, status, fault_type, updated',
     })
-    this.version(6).stores({
-      outbox: '++id, &opId, collection, recordId, status, clientUpdatedAt, createdAt, [collection+recordId+status]',
-    }).upgrade(async (tx) => {
-      await tx.table('outbox').where('status').equals('synced').delete()
-      await tx.table('outbox').toCollection().modify((item: any) => {
-        item.opId ||= `legacy_${item.id}`
-        item.deviceId ||= 'legacy-device'
-        item.createdAt ||= item.clientUpdatedAt || new Date().toISOString()
-        item.attempts ||= 0
-        if (item.status === 'processing') item.status = 'pending'
+    this.version(6)
+      .stores({
+        outbox:
+          '++id, &opId, collection, recordId, status, clientUpdatedAt, createdAt, [collection+recordId+status]',
       })
-    })
+      .upgrade(async (tx) => {
+        await tx.table('outbox').where('status').equals('synced').delete()
+        await tx
+          .table('outbox')
+          .toCollection()
+          .modify((item: any) => {
+            item.opId ||= `legacy_${item.id}`
+            item.deviceId ||= 'legacy-device'
+            item.createdAt ||= item.clientUpdatedAt || new Date().toISOString()
+            item.attempts ||= 0
+            if (item.status === 'processing') item.status = 'pending'
+          })
+      })
     this.version(7).stores({
       changeLog: 'id, entity, entity_id, user_id, created, [entity+entity_id]',
     })
-    this.version(8).stores({
-      cross_connections: 'id, from_pair, wire, to_pair, to_equipment, to_cable, line_name, fault, updated, [from_pair+wire]',
-    }).upgrade(async (tx) => {
-      await tx.table('cross_connections').clear()
-      await tx.table('outbox').where('collection').equals('cross_connections').delete()
-    })
-    this.version(9).stores({
-      cores: 'id, cable, core_number, from_pair, to_pair, updated, &[cable+core_number]',
-    }).upgrade(async (tx) => {
-      await tx.table('cores').clear()
-      await tx.table('outbox').where('collection').equals('cores').delete()
-    })
+    this.version(8)
+      .stores({
+        cross_connections:
+          'id, from_pair, wire, to_pair, to_equipment, to_cable, line_name, fault, updated, [from_pair+wire]',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('cross_connections').clear()
+        await tx.table('outbox').where('collection').equals('cross_connections').delete()
+      })
+    this.version(9)
+      .stores({
+        cores: 'id, cable, core_number, from_pair, to_pair, updated, &[cable+core_number]',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('cores').clear()
+        await tx.table('outbox').where('collection').equals('cores').delete()
+      })
     // v10 — настройки (key-value), синхронизируется через общий outbox.
     // v10 — настройки (key-value), синхронизируется через общий outbox.
-	this.version(10).stores({
-		settings: 'id, &key, updated',
-	})
-	
-	    // v11 — кабельные линии: привязка концов к шкафам (from_cabinet, to_cabinet).
-    this.version(11).stores({
-      cables: 'id, name, from_object, to_object, from_cabinet, to_cabinet, updated',
-    }).upgrade(async (tx) => {
-      // Автозаполнение: если в объекте ровно один шкаф — подставляем его.
-      try {
-        const cabinets = await tx.table('cabinets').toArray()
-        const cables = await tx.table('cables').toArray()
-        for (const cable of cables) {
-          const updates: any = {}
-          if (!cable.from_cabinet && cable.from_object) {
-            const cabs = cabinets.filter((c: any) => c.object === cable.from_object)
-            if (cabs.length === 1) updates.from_cabinet = cabs[0].id
+    this.version(10).stores({
+      settings: 'id, &key, updated',
+    })
+
+    // v11 — кабельные линии: привязка концов к шкафам (from_cabinet, to_cabinet).
+    this.version(11)
+      .stores({
+        cables: 'id, name, from_object, to_object, from_cabinet, to_cabinet, updated',
+      })
+      .upgrade(async (tx) => {
+        // Автозаполнение: если в объекте ровно один шкаф — подставляем его.
+        try {
+          const cabinets = await tx.table('cabinets').toArray()
+          const cables = await tx.table('cables').toArray()
+          for (const cable of cables) {
+            const updates: any = {}
+            if (!cable.from_cabinet && cable.from_object) {
+              const cabs = cabinets.filter((c: any) => c.object === cable.from_object)
+              if (cabs.length === 1) updates.from_cabinet = cabs[0].id
+            }
+            if (!cable.to_cabinet && cable.to_object) {
+              const cabs = cabinets.filter((c: any) => c.object === cable.to_object)
+              if (cabs.length === 1) updates.to_cabinet = cabs[0].id
+            }
+            if (Object.keys(updates).length) {
+              await tx.table('cables').update(cable.id, updates)
+            }
           }
-          if (!cable.to_cabinet && cable.to_object) {
-            const cabs = cabinets.filter((c: any) => c.object === cable.to_object)
-            if (cabs.length === 1) updates.to_cabinet = cabs[0].id
-          }
-          if (Object.keys(updates).length) {
-            await tx.table('cables').update(cable.id, updates)
-          }
+        } catch (e) {
+          console.error('v11 migration:', e)
         }
-      } catch (e) {
-        console.error('v11 migration:', e)
-      }
-    })
-	
+      })
   }
 }
 
@@ -167,7 +192,7 @@ export async function switchUserDatabase(userId: string | null | undefined): Pro
             const records = await sourceTable.toArray()
             if (!records.length) continue
             const targetTable = target.table(sourceTable.name)
-            if (await targetTable.count() === 0) await targetTable.bulkPut(records)
+            if ((await targetTable.count()) === 0) await targetTable.bulkPut(records)
           }
         }
         if (!imported) await target.meta.put({ key: 'legacy_import_done', value: true })

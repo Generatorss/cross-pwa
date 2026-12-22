@@ -23,7 +23,9 @@ export async function listTemplates(type?: TemplateType): Promise<TemplateRecord
   return items as TemplateRecord[]
 }
 
-export async function getActiveTemplate(type: TemplateType = 'journal_page'): Promise<TemplateRecord | null> {
+export async function getActiveTemplate(
+  type: TemplateType = 'journal_page'
+): Promise<TemplateRecord | null> {
   const items = await pb.collection('templates').getFullList({
     filter: `type = "${type}" && is_default = true`,
     sort: '-updated',
@@ -34,7 +36,7 @@ export async function getActiveTemplate(type: TemplateType = 'journal_page'): Pr
 export async function uploadTemplate(
   name: string,
   type: TemplateType,
-  file: File,
+  file: File
 ): Promise<TemplateRecord> {
   const form = new FormData()
   form.append('name', name)
@@ -54,7 +56,9 @@ export async function setActiveTemplate(id: string, type: TemplateType): Promise
       await pb.collection('templates').update(t.id, { is_default: false })
     }
   }
-  await pb.collection('templates').update(id, { is_default: true, updated: new Date().toISOString() })
+  await pb
+    .collection('templates')
+    .update(id, { is_default: true, updated: new Date().toISOString() })
 }
 
 export async function deleteTemplate(id: string): Promise<void> {
@@ -82,16 +86,30 @@ export async function downloadSampleTemplate(): Promise<void> {
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('Журнал')
   ws.pageSetup = {
-    paperSize: 9, orientation: 'landscape',
-    fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+    paperSize: 9,
+    orientation: 'landscape',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
     horizontalCentered: true,
     margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4, header: 0.2, footer: 0.2 },
   }
   const widths: Record<string, number> = {
-    A: 22, B: 4, C: 13, D: 2,
-    E: 22, F: 4, G: 13, H: 2,
-    I: 22, J: 4, K: 13, L: 2,
-    M: 22, N: 4, O: 13,
+    A: 22,
+    B: 4,
+    C: 13,
+    D: 2,
+    E: 22,
+    F: 4,
+    G: 13,
+    H: 2,
+    I: 22,
+    J: 4,
+    K: 13,
+    L: 2,
+    M: 22,
+    N: 4,
+    O: 13,
   }
   for (const [c, w] of Object.entries(widths)) ws.getColumn(c).width = w
 
@@ -131,7 +149,9 @@ export async function downloadSampleTemplate(): Promise<void> {
   ws.getRow(3).height = 20
 
   const buf = await wb.xlsx.writeBuffer()
-  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const blob = new Blob([buf], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -148,8 +168,11 @@ export async function downloadSampleCover(): Promise<void> {
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('Обложка')
   ws.pageSetup = {
-    paperSize: 9, orientation: 'portrait',
-    fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+    paperSize: 9,
+    orientation: 'portrait',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
     horizontalCentered: true,
     margins: { top: 1, bottom: 1, left: 1, right: 1, header: 0.4, footer: 0.4 },
   }
@@ -199,7 +222,9 @@ export async function downloadSampleCover(): Promise<void> {
   user.alignment = { horizontal: 'center' }
 
   const buf = await wb.xlsx.writeBuffer()
-  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const blob = new Blob([buf], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

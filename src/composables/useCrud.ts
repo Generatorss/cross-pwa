@@ -20,7 +20,12 @@ export function useCrud<T extends { id: string }>(collection: string) {
     const id = generatePbId()
     const now = new Date().toISOString()
     const record = { ...data, id, created: now, updated: now } as unknown as T
-    await saveCreate(collection, record as Record<string, any>, { ...data, id } as Record<string, any>, now)
+    await saveCreate(
+      collection,
+      record as Record<string, any>,
+      { ...data, id } as Record<string, any>,
+      now
+    )
     await load()
     return record
   }

@@ -76,10 +76,7 @@ export async function countCascade(collection: string, id: string): Promise<Casc
  * Множества дедупликации общие, поэтому соединение двух выбранных пар
  * или общие потомки не считаются дважды.
  */
-export async function countCascadeMany(
-  collection: string,
-  ids: string[]
-): Promise<CascadeStats> {
+export async function countCascadeMany(collection: string, ids: string[]): Promise<CascadeStats> {
   const stats = emptyStats()
   const seen = new Set<string>()
   const countedCross = new Set<string>()
@@ -110,7 +107,8 @@ async function collect(
   if (link) {
     const children = await db.table(link.child).where(link.fk).equals(id).toArray()
     stats[link.child as keyof CascadeStats] += children.length
-    for (const ch of children) await collect(link.child, ch.id, stats, seen, countedCross, deletedObjects)
+    for (const ch of children)
+      await collect(link.child, ch.id, stats, seen, countedCross, deletedObjects)
   }
 
   if (collection === 'pairs') {
@@ -126,21 +124,21 @@ async function collect(
     stats.faults += await db.faults.where('pair').equals(id).count()
     // Оборудование, висящее на паре: отвяжется, если его объект не удаляется вместе с нами.
     const equipment = await db.local_equipment.where('connected_pair').equals(id).toArray()
-    stats.equipment_unlinked += equipment.filter((e) => !deletedObjects.has(e.object)).length
+    stats.equipment_unlinked += equipment.filter((e) => !deletedObjects.has(e.object ?? '')).length
   }
 
   if (collection === 'objects') {
     stats.local_equipment += await db.local_equipment.where('object').equals(id).count()
     stats.cables_unlinked += await db.cables.where('from_object').equals(id).count()
-    stats.cables_unlinked += (await db.cables.where('to_object').equals(id).toArray())
-      .filter((c) => c.from_object !== id).length
+    stats.cables_unlinked += (await db.cables.where('to_object').equals(id).toArray()).filter(
+      (c) => c.from_object !== id
+    ).length
   }
 }
 
 /** Текст для confirm() перед каскадным удалением. */
 export function cascadeConfirmText(entityLabel: string, stats: CascadeStats): string {
-  const rows = LABELS
-    .map(([key, label]) => ({ v: stats[key], label }))
+  const rows = LABELS.map(([key, label]) => ({ v: stats[key], label }))
     .filter((r) => r.v > 0)
     .map((r) => `${r.label} — ${r.v}`)
   const body = rows.length ? rows.join(', ') : 'вложенных записей нет'
@@ -217,8 +215,9 @@ async function cascadeNode(
     for (const c of cablesFrom) {
       await saveUpdate('cables', c.id, { from_object: '' }, now)
     }
-    const cablesTo = (await db.cables.where('to_object').equals(id).toArray())
-      .filter((c) => c.from_object !== id)
+    const cablesTo = (await db.cables.where('to_object').equals(id).toArray()).filter(
+      (c) => c.from_object !== id
+    )
     for (const c of cablesTo) {
       await saveUpdate('cables', c.id, { to_object: '' }, now)
     }

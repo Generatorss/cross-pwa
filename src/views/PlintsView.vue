@@ -26,9 +26,7 @@ const syncStatus = ref('')
 const pendingCount = ref(0)
 const selectedIds = ref<Set<string>>(new Set())
 
-const filteredItems = computed(() =>
-  crud.items.value.filter((p) => p.box === boxId)
-)
+const filteredItems = computed(() => crud.items.value.filter((p) => p.box === boxId))
 
 const allSelected = computed(
   () => filteredItems.value.length > 0 && selectedIds.value.size === filteredItems.value.length
@@ -170,13 +168,16 @@ onMounted(async () => {
     <p class="breadcrumb">
       <RouterLink to="/objects">Объекты</RouterLink>
       /
-      <RouterLink v-if="objectId" :to="`/objects/${objectId}/cabinets`">{{ objectName }}</RouterLink>
+      <RouterLink v-if="objectId" :to="`/objects/${objectId}/cabinets`">{{
+        objectName
+      }}</RouterLink>
       /
-      <RouterLink v-if="cabinetId" :to="`/cabinets/${cabinetId}/racks`">{{ cabinetName }}</RouterLink>
+      <RouterLink v-if="cabinetId" :to="`/cabinets/${cabinetId}/racks`">{{
+        cabinetName
+      }}</RouterLink>
       /
       <RouterLink v-if="rackId" :to="`/racks/${rackId}/boxes`">{{ rackName }}</RouterLink>
-      /
-      Бокс {{ boxNumber }}
+      / Бокс {{ boxNumber }}
     </p>
 
     <div class="header">
@@ -184,11 +185,7 @@ onMounted(async () => {
       <div class="actions">
         <span class="badge" v-if="pendingCount">📤 {{ pendingCount }}</span>
         <button @click="sync">Синхронизировать</button>
-        <button
-          v-if="selectedIds.size > 0 && isAdmin"
-          class="danger"
-          @click="deleteSelected"
-        >
+        <button v-if="selectedIds.size > 0 && isAdmin" class="danger" @click="deleteSelected">
           Удалить выбранные ({{ selectedIds.size }})
         </button>
       </div>
@@ -198,8 +195,8 @@ onMounted(async () => {
 
     <p v-if="!canEdit" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
     <p class="hint">
-      При создании плинта автоматически создаётся N пар (по полю «Пар»).
-      Количество пар нельзя изменить после создания.
+      При создании плинта автоматически создаётся N пар (по полю «Пар»). Количество пар нельзя
+      изменить после создания.
     </p>
 
     <form v-if="canEdit" @submit.prevent="save" class="form">
@@ -253,7 +250,14 @@ onMounted(async () => {
           <td>{{ p.pair_count }}</td>
           <td class="row-actions">
             <button v-if="canEdit" @click="edit(p)">✏️</button>
-            <button v-if="isAdmin" class="delete-btn" title="Удалить со всем содержимым" @click="remove(p.id)">🗑️</button>
+            <button
+              v-if="isAdmin"
+              class="delete-btn"
+              title="Удалить со всем содержимым"
+              @click="remove(p.id)"
+            >
+              🗑️
+            </button>
           </td>
         </tr>
       </tbody>
@@ -263,30 +267,130 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.breadcrumb { color: #64748b; font-size: 0.9rem; margin-bottom: 0.5rem; }
-.breadcrumb a { color: #1e40af; text-decoration: none; }
-.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem; }
-.actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-.actions button { padding: 0.4rem 0.8rem; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }
-.actions button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
-.actions button.danger:hover { background: #b91c1c; }
-.badge { background: #fbbf24; padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.85rem; }
-.hint { color: #64748b; font-size: 0.85rem; margin-bottom: 0.5rem; }
-.form { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.form input { padding: 0.4rem; border: 1px solid #ccc; border-radius: 6px; }
-.form input:disabled { background: #f1f5f9; color: #94a3b8; }
-.form button { padding: 0.4rem 0.8rem; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }
-table { width: 100%; border-collapse: collapse; }
-th, td { border-bottom: 1px solid #e5e7eb; padding: 0.5rem; text-align: left; }
-th { background: #f8fafc; font-weight: 600; }
-.col-select { width: 32px; text-align: center; }
-.col-select input { cursor: pointer; }
-.row-actions { white-space: nowrap; }
-.row-actions button { border: none; background: none; cursor: pointer; font-size: 1.1rem; }
-.delete-btn { padding: 0.2rem; border-radius: 4px; }
-.delete-btn:hover { background: #fee2e2; }
-.plint-link { color: #1e40af; text-decoration: none; }
-.plint-link:hover { text-decoration: underline; }
-.sync-status { color: #475569; font-size: 0.9rem; margin-bottom: 0.5rem; }
-.readonly-hint { color: #94a3b8; font-size: 0.85rem; font-style: italic; margin-bottom: 0.5rem; }
+.breadcrumb {
+  color: #64748b;
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+}
+.breadcrumb a {
+  color: #1e40af;
+  text-decoration: none;
+}
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.actions button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid #ccc;
+  background: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.actions button.danger {
+  background: #dc2626;
+  color: #fff;
+  border-color: #dc2626;
+}
+.actions button.danger:hover {
+  background: #b91c1c;
+}
+.badge {
+  background: #fbbf24;
+  padding: 0.2rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.85rem;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.85rem;
+  margin-bottom: 0.5rem;
+}
+.form {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.form input {
+  padding: 0.4rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+.form input:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+}
+.form button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid #ccc;
+  background: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  border-bottom: 1px solid #e5e7eb;
+  padding: 0.5rem;
+  text-align: left;
+}
+th {
+  background: #f8fafc;
+  font-weight: 600;
+}
+.col-select {
+  width: 32px;
+  text-align: center;
+}
+.col-select input {
+  cursor: pointer;
+}
+.row-actions {
+  white-space: nowrap;
+}
+.row-actions button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 1.1rem;
+}
+.delete-btn {
+  padding: 0.2rem;
+  border-radius: 4px;
+}
+.delete-btn:hover {
+  background: #fee2e2;
+}
+.plint-link {
+  color: #1e40af;
+  text-decoration: none;
+}
+.plint-link:hover {
+  text-decoration: underline;
+}
+.sync-status {
+  color: #475569;
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+}
+.readonly-hint {
+  color: #94a3b8;
+  font-size: 0.85rem;
+  font-style: italic;
+  margin-bottom: 0.5rem;
+}
 </style>

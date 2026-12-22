@@ -136,11 +136,7 @@ onMounted(async () => {
       <div class="actions">
         <span class="badge" v-if="pendingCount">📤 {{ pendingCount }}</span>
         <button @click="sync">Синхронизировать</button>
-        <button
-          v-if="selectedIds.size > 0 && isAdmin"
-          class="danger"
-          @click="deleteSelected"
-        >
+        <button v-if="selectedIds.size > 0 && isAdmin" class="danger" @click="deleteSelected">
           Удалить выбранные ({{ selectedIds.size }})
         </button>
       </div>
@@ -168,26 +164,29 @@ onMounted(async () => {
               @change="toggleSelectAll"
             />
           </th>
-          <th>Название</th><th>Адрес</th><th>Примечания</th><th></th>
+          <th>Название</th>
+          <th>Адрес</th>
+          <th>Примечания</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="o in crud.items.value" :key="o.id">
           <td v-if="isAdmin" class="col-select">
-            <input
-              type="checkbox"
-              :checked="selectedIds.has(o.id)"
-              @change="toggleSelect(o.id)"
-            />
+            <input type="checkbox" :checked="selectedIds.has(o.id)" @change="toggleSelect(o.id)" />
           </td>
           <td>
-            <RouterLink :to="`/objects/${o.id}/cabinets`" class="object-link">{{ o.name }}</RouterLink>
+            <RouterLink :to="`/objects/${o.id}/cabinets`" class="object-link">{{
+              o.name
+            }}</RouterLink>
           </td>
           <td>{{ o.address }}</td>
           <td>{{ o.notes }}</td>
           <td class="row-actions">
             <button v-if="canEdit" @click="edit(o)">✏️</button>
-            <button v-if="isAdmin" title="Удалить со всем содержимым" @click="remove(o.id)">🗑️</button>
+            <button v-if="isAdmin" title="Удалить со всем содержимым" @click="remove(o.id)">
+              🗑️
+            </button>
           </td>
         </tr>
       </tbody>
@@ -197,23 +196,99 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
-.actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-.actions button { padding: 0.4rem 0.8rem; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }
-.actions button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
-.actions button.danger:hover { background: #b91c1c; }
-.col-select { width: 32px; text-align: center; }
-.col-select input { cursor: pointer; }
-.badge { background: #fbbf24; padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.85rem; }
-.form { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.form input { padding: 0.4rem; border: 1px solid #ccc; border-radius: 6px; }
-.form button { padding: 0.4rem 0.8rem; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }
-table { width: 100%; border-collapse: collapse; }
-th, td { border-bottom: 1px solid #e5e7eb; padding: 0.5rem; text-align: left; }
-.row-actions { white-space: nowrap; }
-.row-actions button { border: none; background: none; cursor: pointer; font-size: 1.1rem; }
-.sync-status { color: #475569; font-size: 0.9rem; margin-bottom: 0.5rem; }
-.readonly-hint { color: #94a3b8; font-size: 0.85rem; font-style: italic; margin-bottom: 0.5rem; }
-.object-link { color: #1e40af; text-decoration: none; }
-.object-link:hover { text-decoration: underline; }
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.actions button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid #ccc;
+  background: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.actions button.danger {
+  background: #dc2626;
+  color: #fff;
+  border-color: #dc2626;
+}
+.actions button.danger:hover {
+  background: #b91c1c;
+}
+.col-select {
+  width: 32px;
+  text-align: center;
+}
+.col-select input {
+  cursor: pointer;
+}
+.badge {
+  background: #fbbf24;
+  padding: 0.2rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.85rem;
+}
+.form {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.form input {
+  padding: 0.4rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+.form button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid #ccc;
+  background: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  border-bottom: 1px solid #e5e7eb;
+  padding: 0.5rem;
+  text-align: left;
+}
+.row-actions {
+  white-space: nowrap;
+}
+.row-actions button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 1.1rem;
+}
+.sync-status {
+  color: #475569;
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+}
+.readonly-hint {
+  color: #94a3b8;
+  font-size: 0.85rem;
+  font-style: italic;
+  margin-bottom: 0.5rem;
+}
+.object-link {
+  color: #1e40af;
+  text-decoration: none;
+}
+.object-link:hover {
+  text-decoration: underline;
+}
 </style>

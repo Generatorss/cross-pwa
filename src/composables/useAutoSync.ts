@@ -25,15 +25,21 @@ export async function refreshPending() {
 }
 
 /** Полный цикл push+pull (ручная кнопка, online-событие). */
-export async function runSync(): Promise<{ pushed: number; pulled: number; failed: number; conflicted: number } | null> {
+export async function runSync(): Promise<{
+  pushed: number
+  pulled: number
+  failed: number
+  conflicted: number
+} | null> {
   if (syncing.value || pbUrlMissing || !navigator.onLine || !pb.authStore.isValid) return null
   syncing.value = true
   try {
     const result = await syncAll()
     lastSyncAt.value = new Date().toISOString()
-    lastError.value = result.failed || result.conflicted
-      ? `Ошибок: ${result.failed}; конфликтов: ${result.conflicted}. Откройте очередь синхронизации.`
-      : ''
+    lastError.value =
+      result.failed || result.conflicted
+        ? `Ошибок: ${result.failed}; конфликтов: ${result.conflicted}. Откройте очередь синхронизации.`
+        : ''
     return result
   } catch (e: any) {
     lastError.value = e?.message || 'Ошибка синхронизации'
@@ -57,11 +63,15 @@ async function autoSync(reason: string) {
 /** Читает интервал из настроек и пересоздаёт таймер. */
 export async function applyAutoSyncInterval(): Promise<void> {
   try {
-    const raw = await getSetting(SETTING_KEYS.AUTO_SYNC_INTERVAL, String(DEFAULT_AUTO_SYNC_INTERVAL_S))
+    const raw = await getSetting(
+      SETTING_KEYS.AUTO_SYNC_INTERVAL,
+      String(DEFAULT_AUTO_SYNC_INTERVAL_S)
+    )
     const parsed = parseInt(raw, 10)
-    currentIntervalS = parsed >= MIN_AUTO_SYNC_INTERVAL_S && parsed <= MAX_AUTO_SYNC_INTERVAL_S
-      ? parsed
-      : DEFAULT_AUTO_SYNC_INTERVAL_S
+    currentIntervalS =
+      parsed >= MIN_AUTO_SYNC_INTERVAL_S && parsed <= MAX_AUTO_SYNC_INTERVAL_S
+        ? parsed
+        : DEFAULT_AUTO_SYNC_INTERVAL_S
   } catch {
     currentIntervalS = DEFAULT_AUTO_SYNC_INTERVAL_S
   }
@@ -96,7 +106,7 @@ export function startAutoSync() {
   })
 
   // Таймер авто-синка — с интервалом из настроек (пересоздаётся при смене).
-  applyAutoSyncInterval().catch(e => console.warn('[auto-sync] не удалось загрузить интервал', e))
+  applyAutoSyncInterval().catch((e) => console.warn('[auto-sync] не удалось загрузить интервал', e))
 
   setInterval(refreshPending, PENDING_POLL_MS)
 

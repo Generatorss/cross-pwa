@@ -13,10 +13,7 @@ describe('cableAccounting: подсчёт загрузки пар', () => {
   const otherPairId = 'other-pair'
 
   it('должна возвращать пустую Map, если нет жил, подключенных к целевой паре', () => {
-    const cores = [
-      makeCore('core-1', otherPairId, ''),
-      makeCore('core-2', '', otherPairId),
-    ]
+    const cores = [makeCore('core-1', otherPairId, ''), makeCore('core-2', '', otherPairId)]
     const loads = countPairLoads(cores)
     expect(loads.get(pairId)).toBeUndefined()
     expect(loads.get(otherPairId)).toBe(2) // Обе жилы касаются other-pair
@@ -32,7 +29,7 @@ describe('cableAccounting: подсчёт загрузки пар', () => {
 
   it('должна возвращать 2, если заняты обе жилы (А и Б) целевой пары', () => {
     const cores = [
-      makeCore('core-1', pairId, ''), 
+      makeCore('core-1', pairId, ''),
       makeCore('core-2', '', pairId), // Жила подключена "К" этой пары
     ]
     const loads = countPairLoads(cores)

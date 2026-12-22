@@ -31,7 +31,8 @@ function samePayload(record: Record<string, any>, payload: Record<string, any>):
     if (
       (actual === '' || actual === null || actual === undefined) &&
       (value === '' || value === null || value === undefined)
-    ) return true
+    )
+      return true
     return canonicalJson(actual) === canonicalJson(value)
   })
 }
@@ -45,7 +46,11 @@ function dexieTable(collection: string) {
   return db.table(dexieTableName(collection))
 }
 
-async function markAttempt(item: OutboxItem, error: unknown, status: OutboxItem['status'] = 'pending') {
+async function markAttempt(
+  item: OutboxItem,
+  error: unknown,
+  status: OutboxItem['status'] = 'pending'
+) {
   const message = error instanceof Error ? error.message : String((error as any)?.message || error)
   await db.outbox.update(item.id!, {
     status,
@@ -71,7 +76,9 @@ async function markSynced(item: OutboxItem, serverRecord?: Record<string, any>) 
         .equals([item.collection, item.recordId, 'pending'])
         .toArray()
       for (const later of laterOperations) {
-        await db.outbox.update(later.id!, { baseUpdated: serverRecord.updated || later.baseUpdated })
+        await db.outbox.update(later.id!, {
+          baseUpdated: serverRecord.updated || later.baseUpdated,
+        })
       }
     }
     await db.outbox.delete(item.id!)
@@ -103,7 +110,11 @@ async function pushOne(item: OutboxItem): Promise<'synced' | 'failed' | 'conflic
             return 'synced'
           }
           if (existing) {
-            await markAttempt(item, new Error('Запись с таким ID уже существует, но её содержимое отличается.'), 'conflicted')
+            await markAttempt(
+              item,
+              new Error('Запись с таким ID уже существует, но её содержимое отличается.'),
+              'conflicted'
+            )
             return 'conflicted'
           }
         }
@@ -114,7 +125,11 @@ async function pushOne(item: OutboxItem): Promise<'synced' | 'failed' | 'conflic
     if (item.operation === 'update') {
       const remote = await getRemote(item.collection, item.recordId)
       if (!remote) {
-        await markAttempt(item, new Error('Запись отсутствует на сервере; обновление невозможно.'), 'conflicted')
+        await markAttempt(
+          item,
+          new Error('Запись отсутствует на сервере; обновление невозможно.'),
+          'conflicted'
+        )
         return 'conflicted'
       }
       if (item.baseUpdated && remote.updated !== item.baseUpdated) {
@@ -122,7 +137,11 @@ async function pushOne(item: OutboxItem): Promise<'synced' | 'failed' | 'conflic
           await markSynced(item, remote)
           return 'synced'
         }
-        await markAttempt(item, new Error('Конфликт: запись на сервере изменилась после загрузки.'), 'conflicted')
+        await markAttempt(
+          item,
+          new Error('Конфликт: запись на сервере изменилась после загрузки.'),
+          'conflicted'
+        )
         return 'conflicted'
       }
       const updated = await collection.update(item.recordId, item.payload)
@@ -156,7 +175,10 @@ export async function pushOutbox(): Promise<SyncResult> {
   let retryableFailed = 0
 
   for (const item of pending) {
-    await db.outbox.update(item.id!, { status: 'processing', lastAttemptAt: new Date().toISOString() })
+    await db.outbox.update(item.id!, {
+      status: 'processing',
+      lastAttemptAt: new Date().toISOString(),
+    })
     const result = await pushOne({ ...item, status: 'processing' })
     if (result === 'synced') synced++
     else if (result === 'failed') {
@@ -164,7 +186,7 @@ export async function pushOutbox(): Promise<SyncResult> {
       if (current?.status === 'pending') retryableFailed++
     }
   }
-  const failed = retryableFailed + await db.outbox.where('status').equals('failed').count()
+  const failed = retryableFailed + (await db.outbox.where('status').equals('failed').count())
   const conflicted = await db.outbox.where('status').equals('conflicted').count()
   return { synced, failed, conflicted }
 }
@@ -172,9 +194,7 @@ export async function pushOutbox(): Promise<SyncResult> {
 export async function pullChanges(collection: string, checkpointKey: string): Promise<number> {
   const serverRecords = await pb.collection(collection).getFullList()
   const serverIds = new Set(serverRecords.map((record: any) => record.id))
-  const queued = await db.outbox
-    .where('collection').equals(collection)
-    .toArray()
+  const queued = await db.outbox.where('collection').equals(collection).toArray()
   const queuedById = new Map<string, OutboxItem[]>()
   for (const item of queued) {
     const group = queuedById.get(item.recordId) || []
@@ -188,8 +208,14 @@ export async function pullChanges(collection: string, checkpointKey: string): Pr
       const localOperations = queuedById.get(record.id) || []
       const local = await tbl.get(record.id)
       if (localOperations.length) {
-        const update = localOperations.find((item) => item.operation === 'update' && item.status === 'pending')
-        if (update?.baseUpdated && record.updated !== update.baseUpdated && !samePayload(record, update.payload)) {
+        const update = localOperations.find(
+          (item) => item.operation === 'update' && item.status === 'pending'
+        )
+        if (
+          update?.baseUpdated &&
+          record.updated !== update.baseUpdated &&
+          !samePayload(record, update.payload)
+        ) {
           await db.outbox.update(update.id!, {
             status: 'conflicted',
             lastError: 'Конфликт обнаружен при загрузке: серверная запись изменилась.',
@@ -219,8 +245,9 @@ export async function pullChanges(collection: string, checkpointKey: string): Pr
 export async function pullChangeLog(): Promise<number> {
   const serverRecords = await pb.collection('change_log').getFullList()
   const queuedIds = new Set(
-    (await db.outbox.where('collection').equals('change_log').toArray())
-      .map((item) => item.recordId)
+    (await db.outbox.where('collection').equals('change_log').toArray()).map(
+      (item) => item.recordId
+    )
   )
   await db.transaction('rw', db.changeLog, async () => {
     for (const record of serverRecords) {
@@ -240,13 +267,28 @@ export function isSyncRunning(): boolean {
 }
 
 const COLLECTIONS = [
-  'objects', 'cabinets', 'racks', 'boxes', 'plints', 'pairs',
-  'cables', 'cores', 'cross_connections', 'local_equipment',
-  'lines', 'fault_types', 'faults',
+  'objects',
+  'cabinets',
+  'racks',
+  'boxes',
+  'plints',
+  'pairs',
+  'cables',
+  'cores',
+  'cross_connections',
+  'local_equipment',
+  'lines',
+  'fault_types',
+  'faults',
   'settings',
 ] as const
 
-export async function syncAll(): Promise<{ pushed: number; pulled: number; failed: number; conflicted: number }> {
+export async function syncAll(): Promise<{
+  pushed: number
+  pulled: number
+  failed: number
+  conflicted: number
+}> {
   if (syncRunning) throw new Error('Синхронизация уже выполняется.')
   syncRunning = true
   try {
@@ -291,8 +333,14 @@ export async function syncAll(): Promise<{ pushed: number; pulled: number; faile
 export async function listSyncIssues(): Promise<OutboxItem[]> {
   const conflicted = await db.outbox.where('status').equals('conflicted').toArray()
   const failed = await db.outbox.where('status').equals('failed').toArray()
-  const retrying = await db.outbox.where('status').equals('pending').filter((item) => item.attempts > 0 && !!item.lastError).toArray()
-  return [...conflicted, ...failed, ...retrying].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const retrying = await db.outbox
+    .where('status')
+    .equals('pending')
+    .filter((item) => item.attempts > 0 && !!item.lastError)
+    .toArray()
+  return [...conflicted, ...failed, ...retrying].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt)
+  )
 }
 
 export async function resolveSyncIssue(
@@ -323,7 +371,8 @@ export async function resolveSyncIssue(
   }
 
   const local = await table.get(item.recordId)
-  if (!local) throw new Error('Локальная версия записи отсутствует; сохранить её на сервер невозможно.')
+  if (!local)
+    throw new Error('Локальная версия записи отсутствует; сохранить её на сервер невозможно.')
 
   const now = new Date().toISOString()
   const device = item.deviceId || 'unknown-device'

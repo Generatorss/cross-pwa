@@ -23,15 +23,15 @@ export function fmtRange(start: number, end: number): string {
 
 export async function buildLegendLinks(boxId: string): Promise<LegendLink[]> {
   const plints: any[] = await db.plints.where('box').equals(boxId).toArray()
-  const plintIds = plints.map(p => p.id)
-  const pairs: any[] = plintIds.length ? await db.pairs.where('plint').anyOf(plintIds).toArray() : []
-  const pairIds = pairs.map(p => p.id)
+  const plintIds = plints.map((p) => p.id)
+  const pairs: any[] = plintIds.length
+    ? await db.pairs.where('plint').anyOf(plintIds).toArray()
+    : []
+  const pairIds = pairs.map((p) => p.id)
   if (!pairIds.length) return []
 
   const pairIdSet = new Set<string>(pairIds)
-  const pairNumById = new Map<string, number>(
-    pairs.map(p => [p.id, Number(p.pair_number) || 0])
-  )
+  const pairNumById = new Map<string, number>(pairs.map((p) => [p.id, Number(p.pair_number) || 0]))
 
   const coresByFrom: any[] = await db.cores.where('from_pair').anyOf(pairIds).toArray()
   const coresByTo: any[] = await db.cores.where('to_pair').anyOf(pairIds).toArray()
@@ -58,29 +58,29 @@ export async function buildLegendLinks(boxId: string): Promise<LegendLink[]> {
   }
   if (!connMap.size) return []
 
-  const targetPairIds = Array.from(new Set(Array.from(connMap.values()).map(c => c.targetPairId)))
+  const targetPairIds = Array.from(new Set(Array.from(connMap.values()).map((c) => c.targetPairId)))
   const targetPairs: any[] = await db.pairs.where('id').anyOf(targetPairIds).toArray()
-  const targetPairById = new Map<string, any>(targetPairs.map(p => [p.id, p]))
+  const targetPairById = new Map<string, any>(targetPairs.map((p) => [p.id, p]))
 
-  const targetPlintIds = Array.from(new Set(targetPairs.map(p => p.plint)))
+  const targetPlintIds = Array.from(new Set(targetPairs.map((p) => p.plint)))
   const targetPlints: any[] = await db.plints.where('id').anyOf(targetPlintIds).toArray()
-  const targetPlintById = new Map<string, any>(targetPlints.map(p => [p.id, p]))
+  const targetPlintById = new Map<string, any>(targetPlints.map((p) => [p.id, p]))
 
-  const targetBoxIds = Array.from(new Set(targetPlints.map(p => p.box)))
+  const targetBoxIds = Array.from(new Set(targetPlints.map((p) => p.box)))
   const targetBoxes: any[] = await db.boxes.where('id').anyOf(targetBoxIds).toArray()
-  const targetBoxById = new Map<string, any>(targetBoxes.map(b => [b.id, b]))
+  const targetBoxById = new Map<string, any>(targetBoxes.map((b) => [b.id, b]))
 
-  const targetRackIds = Array.from(new Set(targetBoxes.map(b => b.rack)))
+  const targetRackIds = Array.from(new Set(targetBoxes.map((b) => b.rack)))
   const targetRacks: any[] = await db.racks.where('id').anyOf(targetRackIds).toArray()
-  const targetRackById = new Map<string, any>(targetRacks.map(r => [r.id, r]))
+  const targetRackById = new Map<string, any>(targetRacks.map((r) => [r.id, r]))
 
-  const targetCabinetIds = Array.from(new Set(targetRacks.map(r => r.cabinet)))
+  const targetCabinetIds = Array.from(new Set(targetRacks.map((r) => r.cabinet)))
   const targetCabinets: any[] = await db.cabinets.where('id').anyOf(targetCabinetIds).toArray()
-  const targetCabinetById = new Map<string, any>(targetCabinets.map(c => [c.id, c]))
+  const targetCabinetById = new Map<string, any>(targetCabinets.map((c) => [c.id, c]))
 
-  const targetObjectIds = Array.from(new Set(targetCabinets.map(c => c.object)))
+  const targetObjectIds = Array.from(new Set(targetCabinets.map((c) => c.object)))
   const targetObjects: any[] = await db.objects.where('id').anyOf(targetObjectIds).toArray()
-  const targetObjectById = new Map<string, any>(targetObjects.map(o => [o.id, o]))
+  const targetObjectById = new Map<string, any>(targetObjects.map((o) => [o.id, o]))
 
   interface Conn {
     sourceNum: number
@@ -164,11 +164,12 @@ export async function buildLegendLinks(boxId: string): Promise<LegendLink[]> {
     }
   }
 
-  links.sort((a, b) =>
-    a.sourceStart - b.sourceStart ||
-    a.objectName.localeCompare(b.objectName) ||
-    a.cabinetName.localeCompare(b.cabinetName) ||
-    a.boxLabel.localeCompare(b.boxLabel, undefined, { numeric: true })
+  links.sort(
+    (a, b) =>
+      a.sourceStart - b.sourceStart ||
+      a.objectName.localeCompare(b.objectName) ||
+      a.cabinetName.localeCompare(b.cabinetName) ||
+      a.boxLabel.localeCompare(b.boxLabel, undefined, { numeric: true })
   )
 
   return links
@@ -177,7 +178,7 @@ export async function buildLegendLinks(boxId: string): Promise<LegendLink[]> {
 export function formatLegendLinks(links: LegendLink[], arrow = '→'): string {
   if (!links.length) return ''
   return links
-    .map(l => {
+    .map((l) => {
       const src = fmtRange(l.sourceStart, l.sourceEnd)
       const dst = fmtRange(l.targetStart, l.targetEnd)
       return `${src} ${arrow} ${l.objectName}, ${l.cabinetName}, Бокс ${l.boxLabel} (${dst});`

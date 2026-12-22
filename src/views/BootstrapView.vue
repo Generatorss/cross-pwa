@@ -14,9 +14,18 @@ const busy = ref(false)
 
 async function submit() {
   error.value = ''
-  if (!email.value.trim()) { error.value = 'Введите email'; return }
-  if (password.value.length < 8) { error.value = 'Пароль не менее 8 символов'; return }
-  if (password.value !== passwordConfirm.value) { error.value = 'Пароли не совпадают'; return }
+  if (!email.value.trim()) {
+    error.value = 'Введите email'
+    return
+  }
+  if (password.value.length < 8) {
+    error.value = 'Пароль не менее 8 символов'
+    return
+  }
+  if (password.value !== passwordConfirm.value) {
+    error.value = 'Пароли не совпадают'
+    return
+  }
 
   busy.value = true
   try {
@@ -43,29 +52,67 @@ async function submit() {
 <template>
   <div class="bootstrap">
     <h2>Первичная настройка</h2>
-    <p class="hint">Создайте администратора системы. Это можно сделать только один раз — при первом запуске.</p>
+    <p class="hint">
+      Создайте администратора системы. Это можно сделать только один раз — при первом запуске.
+    </p>
     <form @submit.prevent="submit">
-      <label>Email
+      <label
+        >Email
         <input v-model="email" type="email" required autocomplete="username" />
       </label>
-      <label>Пароль
+      <label
+        >Пароль
         <input v-model="password" type="password" required autocomplete="new-password" />
       </label>
-      <label>Подтверждение пароля
+      <label
+        >Подтверждение пароля
         <input v-model="passwordConfirm" type="password" required autocomplete="new-password" />
       </label>
-      <button type="submit" :disabled="busy">{{ busy ? 'Создание…' : 'Создать администратора' }}</button>
+      <button type="submit" :disabled="busy">
+        {{ busy ? 'Создание…' : 'Создать администратора' }}
+      </button>
       <p v-if="error" class="error">{{ error }}</p>
     </form>
   </div>
 </template>
 
 <style scoped>
-.bootstrap { max-width: 360px; margin: 2rem auto; display: flex; flex-direction: column; gap: 1rem; }
-.hint { color: #64748b; font-size: 0.9rem; }
-label { display: flex; flex-direction: column; gap: 0.3rem; }
-input { padding: 0.5rem; border: 1px solid #ccc; border-radius: 6px; }
-button { margin-top: 0.75rem; padding: 0.6rem; background: #1e40af; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
-button:disabled { opacity: 0.6; cursor: not-allowed; }
-.error { color: #b91c1c; font-size: 0.9rem; }
+.bootstrap {
+  max-width: 360px;
+  margin: 2rem auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.9rem;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+input {
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+button {
+  margin-top: 0.75rem;
+  padding: 0.6rem;
+  background: #1e40af;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.error {
+  color: #b91c1c;
+  font-size: 0.9rem;
+}
 </style>

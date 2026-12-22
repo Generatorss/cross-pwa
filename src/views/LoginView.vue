@@ -70,7 +70,7 @@ input {
   border-radius: 6px;
 }
 button {
-  margin-top: 0.75rem;           /* зазор от поля пароля до кнопки */
+  margin-top: 0.75rem; /* зазор от поля пароля до кнопки */
   padding: 0.6rem;
   color: #fff;
   border: none;
@@ -79,10 +79,12 @@ button {
   background: linear-gradient(90deg, #1e40af 0%, #3b82f6 50%, #1e40af 100%);
   background-size: 200% 100%;
   background-position: 0% 50%;
-  transition: background-position 0.6s ease, box-shadow 0.2s ease;
+  transition:
+    background-position 0.6s ease,
+    box-shadow 0.2s ease;
 }
 button:hover:not(:disabled) {
-  background-position: 100% 50%;   /* лёгкий сдвиг градиента при наведении */
+  background-position: 100% 50%; /* лёгкий сдвиг градиента при наведении */
   box-shadow: 0 4px 12px rgba(30, 64, 175, 0.25);
 }
 button:disabled {
@@ -94,8 +96,12 @@ button.loading {
   animation: gradientMove 1.6s linear infinite;
 }
 @keyframes gradientMove {
-  0%   { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
 }
 .error {
   color: #b91c1c;
@@ -109,5 +115,9 @@ button.loading {
   padding: 0.6rem 0.8rem;
   font-size: 0.85rem;
 }
-.warn code { background: #fde68a; padding: 0 0.2rem; border-radius: 3px; }
+.warn code {
+  background: #fde68a;
+  padding: 0 0.2rem;
+  border-radius: 3px;
+}
 </style>

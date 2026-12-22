@@ -107,8 +107,8 @@ onMounted(async () => {
 
     <p class="hint">
       Линия — сквозная логическая цепь через несколько объектов (например, «Громкая связь»,
-      «Магнитофон объекта 1 — Зап. устр. объекта 4»). На разных объектах она занимает разные
-      пары, но называется одинаково.
+      «Магнитофон объекта 1 — Зап. устр. объекта 4»). На разных объектах она занимает разные пары,
+      но называется одинаково.
     </p>
 
     <p v-if="isViewer" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
@@ -121,7 +121,11 @@ onMounted(async () => {
 
     <table v-if="crud.items.value.length">
       <thead>
-        <tr><th>Название</th><th>Примечания</th><th></th></tr>
+        <tr>
+          <th>Название</th>
+          <th>Примечания</th>
+          <th></th>
+        </tr>
       </thead>
       <tbody>
         <tr v-for="l in crud.items.value" :key="l.id">
@@ -139,17 +143,75 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
-.actions { display: flex; gap: 0.5rem; align-items: center; }
-.badge { background: #fbbf24; padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.85rem; }
-.hint { color: #64748b; font-size: 0.85rem; margin-bottom: 0.75rem; max-width: 800px; }
-.form { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.form input { padding: 0.4rem; border: 1px solid #ccc; border-radius: 6px; }
-.form button { padding: 0.4rem 0.8rem; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }
-table { width: 100%; border-collapse: collapse; }
-th, td { border-bottom: 1px solid #e5e7eb; padding: 0.5rem; text-align: left; }
-.row-actions { white-space: nowrap; }
-.row-actions button { border: none; background: none; cursor: pointer; font-size: 1.1rem; }
-.sync-status { color: #475569; font-size: 0.9rem; margin-bottom: 0.5rem; }
-.readonly-hint { color: #94a3b8; font-size: 0.85rem; font-style: italic; margin-bottom: 0.5rem; }
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.badge {
+  background: #fbbf24;
+  padding: 0.2rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.85rem;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.85rem;
+  margin-bottom: 0.75rem;
+  max-width: 800px;
+}
+.form {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.form input {
+  padding: 0.4rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+.form button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid #ccc;
+  background: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  border-bottom: 1px solid #e5e7eb;
+  padding: 0.5rem;
+  text-align: left;
+}
+.row-actions {
+  white-space: nowrap;
+}
+.row-actions button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 1.1rem;
+}
+.sync-status {
+  color: #475569;
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+}
+.readonly-hint {
+  color: #94a3b8;
+  font-size: 0.85rem;
+  font-style: italic;
+  margin-bottom: 0.5rem;
+}
 </style>

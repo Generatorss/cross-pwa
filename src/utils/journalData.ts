@@ -4,11 +4,11 @@ import { boxShortLabel, firstFilled } from './labels'
 export interface JournalPairRow {
   pairNumber: number
   name: string
-  nameA: string      // ← NEW
-  nameB: string      // ← NEW
+  nameA: string // ← NEW
+  nameB: string // ← NEW
   address: string
-  addressA: string   // ← NEW
-  addressB: string   // ← NEW
+  addressA: string // ← NEW
+  addressB: string // ← NEW
 }
 
 export interface JournalBoxData {
@@ -16,8 +16,8 @@ export interface JournalBoxData {
   rack: any
   cabinet: any
   object: any
-  boxLabel: string     // "1.0"
-  pairCount: number    // вместимость = plints.length * 10
+  boxLabel: string // "1.0"
+  pairCount: number // вместимость = plints.length * 10
   rows: JournalPairRow[]
 }
 
@@ -49,7 +49,9 @@ async function loadCaches() {
   return {
     lines: new Map<string, string>(lines.map((x: any) => [x.id, x.name || x.id])),
     faultTypes: new Map<string, string>(faultTypes.map((x: any) => [x.id, x.name || x.id])),
-    equipment: new Map<string, string>(equipment.map((x: any) => [x.id, x.name || x.label || x.id])),
+    equipment: new Map<string, string>(
+      equipment.map((x: any) => [x.id, x.name || x.label || x.id])
+    ),
     cables: new Map<string, string>(cables.map((x: any) => [x.id, x.name || x.id])),
   }
 }
@@ -95,17 +97,17 @@ export async function buildBoxData(boxId: string): Promise<JournalBoxData | null
   const plints: any[] = await db.plints.where('box').equals(boxId).toArray()
   plints.sort((a, b) => (parseInt(a.number, 10) || 0) - (parseInt(b.number, 10) || 0))
 
-  const plintIds = plints.map(p => p.id)
+  const plintIds = plints.map((p) => p.id)
   const pairs: any[] = plintIds.length
     ? await db.pairs.where('plint').anyOf(plintIds).toArray()
     : []
 
   const pairNumById = new Map<string, number>()
-	for (const p of pairs) {
-		pairNumById.set(p.id, Number(p.pair_number || 0))
-	}
+  for (const p of pairs) {
+    pairNumById.set(p.id, Number(p.pair_number || 0))
+  }
 
-  const pairIds = pairs.map(p => p.id)
+  const pairIds = pairs.map((p) => p.id)
   const ccs: any[] = pairIds.length
     ? await db.cross_connections.where('from_pair').anyOf(pairIds).toArray()
     : []
@@ -136,18 +138,21 @@ export async function buildBoxData(boxId: string): Promise<JournalBoxData | null
     const addrA = await ccAddress(ccPair.A, cache)
     const addrB = await ccAddress(ccPair.B, cache)
     rows.push({
-		pairNumber: n,
-		name: composeName(nameA, nameB),
-		nameA: nameA,
-		nameB: nameB,
-		address: composeAddress(addrA, addrB),
-		addressA: addrA,
-		addressB: addrB,
-	})
+      pairNumber: n,
+      name: composeName(nameA, nameB),
+      nameA: nameA,
+      nameB: nameB,
+      address: composeAddress(addrA, addrB),
+      addressA: addrA,
+      addressB: addrB,
+    })
   }
 
   return {
-    box, rack, cabinet, object,
+    box,
+    rack,
+    cabinet,
+    object,
     boxLabel: boxShortLabel(rack, box),
     pairCount: plints.length * 10,
     rows,

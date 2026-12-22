@@ -4,14 +4,26 @@ import { db, type ChangeLogEntry } from '@/db'
 import { pb } from '@/api/pocketbase'
 import { resolveEntityName, entityLabel, ALL_ENTITIES } from '@/utils/auditResolve'
 import {
-  archiveEntries, clearAuditPeriod,
-  type PeriodFilter, type ClearProgress,
+  archiveEntries,
+  clearAuditPeriod,
+  type PeriodFilter,
+  type ClearProgress,
 } from '@/utils/auditAdmin'
 import { pullChangeLog } from '@/sync/engine'
 
 const MONTHS = [
-  'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
-  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь',
+  'Январь',
+  'Февраль',
+  'Март',
+  'Апрель',
+  'Май',
+  'Июнь',
+  'Июль',
+  'Август',
+  'Сентябрь',
+  'Октябрь',
+  'Ноябрь',
+  'Декабрь',
 ]
 
 const entries = ref<ChangeLogEntry[]>([])
@@ -51,7 +63,7 @@ const filtered = computed(() => {
   const to = filterTo.value ? new Date(filterTo.value).getTime() + 86400000 : null
   const q = filterSearch.value.trim().toLowerCase()
 
-  return entries.value.filter(e => {
+  return entries.value.filter((e: ChangeLogEntry) => {
     if (filterOp.value && e.op !== filterOp.value) return false
     if (filterEntity.value && e.entity !== filterEntity.value) return false
     if (filterUser.value) {
@@ -114,8 +126,12 @@ function fmtDate(s?: string): string {
   const d = new Date(s)
   if (isNaN(d.getTime())) return s
   return d.toLocaleString('ru-RU', {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
   })
 }
 
@@ -123,7 +139,12 @@ function toggleExpand(id: string) {
   expandedId.value = expandedId.value === id ? null : id
 }
 
-interface DiffRow { field: string; before: string; after: string; changed: boolean }
+interface DiffRow {
+  field: string
+  before: string
+  after: string
+  changed: boolean
+}
 
 function diffRows(entry: ChangeLogEntry): DiffRow[] {
   const b = (entry.before || {}) as Record<string, any>
@@ -166,22 +187,39 @@ function csvEscape(v: any): string {
 
 function downloadCsv() {
   const rows = filtered.value
-  if (!rows.length) { alert('Нет записей для экспорта.'); return }
+  if (!rows.length) {
+    alert('Нет записей для экспорта.')
+    return
+  }
 
-  const header = ['Дата', 'Пользователь', 'Email', 'Операция', 'Сущность', 'Имя', 'ID', 'Было', 'Стало']
+  const header = [
+    'Дата',
+    'Пользователь',
+    'Email',
+    'Операция',
+    'Сущность',
+    'Имя',
+    'ID',
+    'Было',
+    'Стало',
+  ]
   const lines: string[] = [header.join(';')]
   for (const e of rows) {
-    lines.push([
-      fmtDate(e.created),
-      e.user_id || '',
-      e.user_email || '',
-      e.op,
-      entityLabel(e.entity),
-      entityDisplay(e),
-      e.entity_id,
-      e.before ? JSON.stringify(e.before) : '',
-      e.after ? JSON.stringify(e.after) : '',
-    ].map(csvEscape).join(';'))
+    lines.push(
+      [
+        fmtDate(e.created),
+        e.user_id || '',
+        e.user_email || '',
+        e.op,
+        entityLabel(e.entity),
+        entityDisplay(e),
+        e.entity_id,
+        e.before ? JSON.stringify(e.before) : '',
+        e.after ? JSON.stringify(e.after) : '',
+      ]
+        .map(csvEscape)
+        .join(';')
+    )
   }
 
   const csv = '\uFEFF' + lines.join('\r\n')
@@ -242,7 +280,7 @@ const periodFilter = computed<PeriodFilter>(() => {
 
 const affectedEntries = computed<ChangeLogEntry[]>(() => {
   const p = periodFilter.value
-  return entries.value.filter(e => {
+  return entries.value.filter((e: ChangeLogEntry) => {
     if (!e.created) return true
     const t = new Date(e.created).getTime()
     if (p.from && t < p.from.getTime()) return false
@@ -285,15 +323,21 @@ function closeAdminPanel() {
 async function doArchiveAndClear() {
   if (!isAdmin.value || clearing.value) return
   const list = affectedEntries.value
-  if (!list.length) { alert('Нет записей в выбранном периоде.'); return }
+  if (!list.length) {
+    alert('Нет записей в выбранном периоде.')
+    return
+  }
   if (!archiveJson.value && !archiveCsv.value) {
-    alert('Выберите хотя бы один формат архива (JSON или CSV).'); return
+    alert('Выберите хотя бы один формат архива (JSON или CSV).')
+    return
   }
 
-  const formats = [archiveJson.value && 'JSON', archiveCsv.value && 'CSV'].filter(Boolean).join(' + ')
+  const formats = [archiveJson.value && 'JSON', archiveCsv.value && 'CSV']
+    .filter(Boolean)
+    .join(' + ')
   const ok = confirm(
     `Архивировать ${list.length} записей (${formats}) и удалить их безвозвратно?\n\n` +
-    `Файлы архива будут скачаны в папку «Загрузки». Если браузер попросит разрешение на скачивание — нажмите «Разрешить».`
+      `Файлы архива будут скачаны в папку «Загрузки». Если браузер попросит разрешение на скачивание — нажмите «Разрешить».`
   )
   if (!ok) return
 
@@ -306,10 +350,12 @@ async function doArchiveAndClear() {
     await archiveEntries(list, { json: archiveJson.value, csv: archiveCsv.value })
 
     // 2. Небольшая пауза — дать браузеру обработать скачивание
-    await new Promise(r => setTimeout(r, 500))
+    await new Promise((r) => setTimeout(r, 500))
 
     // 3. Удаление
-    const result = await clearAuditPeriod(list, (p) => { clearProgress.value = { ...p } })
+    const result = await clearAuditPeriod(list, (p) => {
+      clearProgress.value = { ...p }
+    })
 
     // 4. Перезагрузка
     expandedId.value = null
@@ -334,11 +380,12 @@ async function doArchiveAndClear() {
 async function doClearWithoutArchive() {
   if (!isAdmin.value || clearing.value) return
   const list = affectedEntries.value
-  if (!list.length) { alert('Нет записей в выбранном периоде.'); return }
+  if (!list.length) {
+    alert('Нет записей в выбранном периоде.')
+    return
+  }
 
-  const ok = confirm(
-    `Удалить ${list.length} записей БЕЗ архива?\n\nЭто действие необратимо.`
-  )
+  const ok = confirm(`Удалить ${list.length} записей БЕЗ архива?\n\nЭто действие необратимо.`)
   if (!ok) return
 
   clearing.value = true
@@ -346,7 +393,9 @@ async function doClearWithoutArchive() {
   clearProgress.value = { total: list.length, deleted: 0, failed: 0, phase: 'server' }
 
   try {
-    const result = await clearAuditPeriod(list, (p) => { clearProgress.value = { ...p } })
+    const result = await clearAuditPeriod(list, (p) => {
+      clearProgress.value = { ...p }
+    })
     expandedId.value = null
     limit.value = 100
     await load()
@@ -378,36 +427,42 @@ function progressPercent(p: ClearProgress): number {
       <h2>Журнал операций</h2>
       <div class="head-actions">
         <button class="btn-primary" @click="downloadCsv">Скачать CSV</button>
-        <button v-if="isAdmin" class="btn-danger" @click="openAdminPanel">Управление журналом</button>
+        <button v-if="isAdmin" class="btn-danger" @click="openAdminPanel">
+          Управление журналом
+        </button>
       </div>
     </div>
 
     <p class="hint">
-      История изменений: кто, когда и что менял. Показано {{ visible.length }} из {{ filtered.length }}
-      (всего {{ entries.length }}).
+      История изменений: кто, когда и что менял. Показано {{ visible.length }} из
+      {{ filtered.length }} (всего {{ entries.length }}).
     </p>
 
     <div class="filters">
       <label>С даты<input type="date" v-model="filterFrom" /></label>
       <label>По дату<input type="date" v-model="filterTo" /></label>
-      <label>Пользователь
+      <label
+        >Пользователь
         <select v-model="filterUser">
           <option value="">Все</option>
           <option v-for="u in users" :key="u" :value="u">{{ u }}</option>
         </select>
       </label>
-      <label>Операция
+      <label
+        >Операция
         <select v-model="filterOp">
           <option v-for="o in OPS" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
       </label>
-      <label>Сущность
+      <label
+        >Сущность
         <select v-model="filterEntity">
           <option value="">Все</option>
           <option v-for="e in ALL_ENTITIES" :key="e" :value="e">{{ entityLabel(e) }}</option>
         </select>
       </label>
-      <label class="search-label">Поиск
+      <label class="search-label"
+        >Поиск
         <input type="text" v-model="filterSearch" placeholder="имя, ID, операция…" />
       </label>
     </div>
@@ -416,16 +471,18 @@ function progressPercent(p: ClearProgress): number {
     <div v-else-if="!entries.length" class="status">
       Журнал пуст. Создайте или измените любой объект — запись появится здесь.
     </div>
-    <div v-else-if="!filtered.length" class="status">
-      По текущим фильтрам ничего не найдено.
-    </div>
+    <div v-else-if="!filtered.length" class="status">По текущим фильтрам ничего не найдено.</div>
 
     <template v-else>
       <table class="audit-table">
         <thead>
           <tr>
-            <th>Дата</th><th>Пользователь</th><th>Операция</th>
-            <th>Сущность</th><th>Объект</th><th></th>
+            <th>Дата</th>
+            <th>Пользователь</th>
+            <th>Операция</th>
+            <th>Сущность</th>
+            <th>Объект</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -435,7 +492,9 @@ function progressPercent(p: ClearProgress): number {
               <td>{{ e.user_email || e.user_id || '—' }}</td>
               <td>
                 <span class="op-badge" :class="`op-${e.op}`">
-                  {{ e.op === 'create' ? 'Создание' : e.op === 'update' ? 'Изменение' : 'Удаление' }}
+                  {{
+                    e.op === 'create' ? 'Создание' : e.op === 'update' ? 'Изменение' : 'Удаление'
+                  }}
                 </span>
               </td>
               <td>{{ entityLabel(e.entity) }}</td>
@@ -446,7 +505,11 @@ function progressPercent(p: ClearProgress): number {
               <td colspan="6">
                 <table class="diff-table">
                   <thead>
-                    <tr><th>Поле</th><th>Было</th><th>Стало</th></tr>
+                    <tr>
+                      <th>Поле</th>
+                      <th>Было</th>
+                      <th>Стало</th>
+                    </tr>
                   </thead>
                   <tbody>
                     <tr v-for="r in diffRows(e)" :key="r.field" :class="{ changed: r.changed }">
@@ -480,10 +543,22 @@ function progressPercent(p: ClearProgress): number {
         <div class="section">
           <div class="section-title">Период очистки</div>
           <div class="period-modes">
-            <label><input type="radio" v-model="periodMode" value="all" :disabled="clearing" /> Весь журнал</label>
-            <label><input type="radio" v-model="periodMode" value="year" :disabled="clearing" /> За год</label>
-            <label><input type="radio" v-model="periodMode" value="month" :disabled="clearing" /> За месяц</label>
-            <label><input type="radio" v-model="periodMode" value="custom" :disabled="clearing" /> Произвольный период</label>
+            <label
+              ><input type="radio" v-model="periodMode" value="all" :disabled="clearing" /> Весь
+              журнал</label
+            >
+            <label
+              ><input type="radio" v-model="periodMode" value="year" :disabled="clearing" /> За
+              год</label
+            >
+            <label
+              ><input type="radio" v-model="periodMode" value="month" :disabled="clearing" /> За
+              месяц</label
+            >
+            <label
+              ><input type="radio" v-model="periodMode" value="custom" :disabled="clearing" />
+              Произвольный период</label
+            >
           </div>
 
           <div v-if="periodMode === 'year'" class="period-detail">
@@ -513,11 +588,18 @@ function progressPercent(p: ClearProgress): number {
         <div class="section">
           <div class="section-title">Архив перед удалением</div>
           <div class="archive-opts">
-            <label><input type="checkbox" v-model="archiveJson" :disabled="clearing" /> JSON (полный бэкап)</label>
-            <label><input type="checkbox" v-model="archiveCsv" :disabled="clearing" /> CSV (для Excel)</label>
+            <label
+              ><input type="checkbox" v-model="archiveJson" :disabled="clearing" /> JSON (полный
+              бэкап)</label
+            >
+            <label
+              ><input type="checkbox" v-model="archiveCsv" :disabled="clearing" /> CSV (для
+              Excel)</label
+            >
           </div>
           <p class="hint-small">
-            Файлы скачаются в папку «Загрузки». При первом скачивании браузер может спросить разрешение — нажмите «Разрешить».
+            Файлы скачаются в папку «Загрузки». При первом скачивании браузер может спросить
+            разрешение — нажмите «Разрешить».
           </p>
         </div>
 
@@ -529,9 +611,15 @@ function progressPercent(p: ClearProgress): number {
           <div class="progress-label">
             {{ clearProgress.phase === 'server' ? 'Удаление на сервере' : 'Удаление локально' }}…
             {{ clearProgress.deleted }} / {{ clearProgress.total }}
-            <span v-if="clearProgress.failed" class="fail-note"> (ошибок: {{ clearProgress.failed }})</span>
+            <span v-if="clearProgress.failed" class="fail-note">
+              (ошибок: {{ clearProgress.failed }})</span
+            >
           </div>
-          <progress :value="progressPercent(clearProgress)" :max="100" class="progress-bar"></progress>
+          <progress
+            :value="progressPercent(clearProgress)"
+            :max="100"
+            class="progress-bar"
+          ></progress>
         </div>
 
         <p v-if="clearError" class="error">{{ clearError }}</p>
@@ -540,7 +628,12 @@ function progressPercent(p: ClearProgress): number {
           <button class="btn-ghost" :disabled="clearing" @click="closeAdminPanel">Отмена</button>
           <button
             class="btn-danger"
-            :disabled="clearing || pullingFromServer || affectedEntries.length === 0 || (!archiveJson && !archiveCsv)"
+            :disabled="
+              clearing ||
+              pullingFromServer ||
+              affectedEntries.length === 0 ||
+              (!archiveJson && !archiveCsv)
+            "
             @click="doArchiveAndClear"
           >
             {{ clearing ? 'Выполняется…' : 'Архивировать и очистить' }}
@@ -559,81 +652,311 @@ function progressPercent(p: ClearProgress): number {
 </template>
 
 <style scoped>
-.audit-view { display: flex; flex-direction: column; gap: 1rem; }
-.head { display: flex; justify-content: space-between; align-items: center; }
-.head-actions { display: flex; gap: 0.5rem; }
-.hint { color: #64748b; font-size: 0.85rem; }
-.filters { display: flex; flex-wrap: wrap; gap: 0.6rem; padding: 0.75rem; background: #f8fafc; border-radius: 8px; }
-.filters label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: #334155; }
-.filters input, .filters select {
-  padding: 0.35rem 0.5rem; border: 1px solid #cbd5e1; border-radius: 6px;
-  font-size: 0.85rem; min-width: 140px;
+.audit-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }
-.search-label input { min-width: 200px; }
-.btn-primary { padding: 0.45rem 0.9rem; background: #1e40af; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
-.btn-danger { padding: 0.45rem 0.9rem; background: #b91c1c; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
-.btn-danger:disabled { opacity: 0.5; cursor: not-allowed; }
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.head-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.85rem;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+.filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: #334155;
+}
+.filters input,
+.filters select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  min-width: 140px;
+}
+.search-label input {
+  min-width: 200px;
+}
+.btn-primary {
+  padding: 0.45rem 0.9rem;
+  background: #1e40af;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.btn-danger {
+  padding: 0.45rem 0.9rem;
+  background: #b91c1c;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .btn-danger-outline {
-  padding: 0.45rem 0.9rem; background: #fff; color: #b91c1c;
-  border: 1px solid #b91c1c; border-radius: 6px; cursor: pointer;
+  padding: 0.45rem 0.9rem;
+  background: #fff;
+  color: #b91c1c;
+  border: 1px solid #b91c1c;
+  border-radius: 6px;
+  cursor: pointer;
 }
-.btn-danger-outline:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-ghost { padding: 0.45rem 0.9rem; background: #fff; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; }
-.btn-ghost:disabled { opacity: 0.5; cursor: not-allowed; }
-.status { color: #334155; font-size: 0.9rem; }
+.btn-danger-outline:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-ghost {
+  padding: 0.45rem 0.9rem;
+  background: #fff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.status {
+  color: #334155;
+  font-size: 0.9rem;
+}
 
-.audit-table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
-.audit-table th, .audit-table td { padding: 0.45rem 0.7rem; border-bottom: 1px solid #e2e8f0; text-align: left; font-size: 0.85rem; }
-.audit-table th { background: #f1f5f9; font-weight: 600; }
-.main-row { cursor: pointer; }
-.main-row:hover { background: #f8fafc; }
-.expand-cell { text-align: center; color: #64748b; width: 24px; }
-.op-badge { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 10px; font-size: 0.75rem; font-weight: 500; }
-.op-create { background: #dcfce7; color: #166534; }
-.op-update { background: #dbeafe; color: #1e40af; }
-.op-delete { background: #fee2e2; color: #991b1b; }
-.diff-row td { background: #f8fafc; padding: 0.75rem; }
-.diff-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-.diff-table th, .diff-table td { padding: 0.3rem 0.5rem; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
-.diff-table th { background: #fff; font-weight: 600; }
-.diff-table tr.changed { background: #fffbeb; }
-.diff-table td.field { font-family: monospace; color: #475569; width: 160px; }
-.more-btn { align-self: flex-start; padding: 0.45rem 0.9rem; background: #fff; color: #1e40af; border: 1px solid #1e40af; border-radius: 6px; cursor: pointer; }
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.audit-table th,
+.audit-table td {
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+  font-size: 0.85rem;
+}
+.audit-table th {
+  background: #f1f5f9;
+  font-weight: 600;
+}
+.main-row {
+  cursor: pointer;
+}
+.main-row:hover {
+  background: #f8fafc;
+}
+.expand-cell {
+  text-align: center;
+  color: #64748b;
+  width: 24px;
+}
+.op-badge {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.op-create {
+  background: #dcfce7;
+  color: #166534;
+}
+.op-update {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.op-delete {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.diff-row td {
+  background: #f8fafc;
+  padding: 0.75rem;
+}
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.diff-table th,
+.diff-table td {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #e2e8f0;
+  text-align: left;
+  vertical-align: top;
+}
+.diff-table th {
+  background: #fff;
+  font-weight: 600;
+}
+.diff-table tr.changed {
+  background: #fffbeb;
+}
+.diff-table td.field {
+  font-family: monospace;
+  color: #475569;
+  width: 160px;
+}
+.more-btn {
+  align-self: flex-start;
+  padding: 0.45rem 0.9rem;
+  background: #fff;
+  color: #1e40af;
+  border: 1px solid #1e40af;
+  border-radius: 6px;
+  cursor: pointer;
+}
 
 /* Модалка */
 .modal-backdrop {
-  position: fixed; inset: 0; z-index: 50;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
   background: rgba(15, 23, 42, 0.55);
-  display: grid; place-items: center; padding: 1rem;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
 }
 .admin-modal {
-  width: min(560px, 100%); max-height: 90vh; overflow: auto;
-  background: #fff; border-radius: 12px; padding: 1.25rem;
-  display: flex; flex-direction: column; gap: 1rem;
+  width: min(560px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  background: #fff;
+  border-radius: 12px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
 }
-.modal-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-.modal-heading h3 { margin: 0; font-size: 1.05rem; }
+.modal-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.modal-heading h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
 .close-btn {
-  background: none; border: 1px solid #cbd5e1; border-radius: 6px;
-  padding: 0.3rem 0.6rem; cursor: pointer; font-size: 0.85rem;
+  background: none;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  cursor: pointer;
+  font-size: 0.85rem;
 }
-.close-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.section { display: flex; flex-direction: column; gap: 0.5rem; }
-.section-title { font-size: 0.9rem; font-weight: 600; color: #334155; }
-.period-modes, .archive-opts { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-.period-modes label, .archive-opts label {
-  display: flex; align-items: center; gap: 0.3rem; font-size: 0.9rem; cursor: pointer;
+.close-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
-.period-detail { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; font-size: 0.9rem; }
-.period-detail select, .period-detail input { padding: 0.3rem 0.5rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.85rem; }
-.hint-small { font-size: 0.78rem; color: #64748b; }
-.summary { padding: 0.5rem 0.75rem; background: #f1f5f9; border-radius: 6px; font-size: 0.9rem; }
-.info { padding: 0.5rem 0.75rem; background: #dbeafe; color: #1e40af; border-radius: 6px; font-size: 0.85rem; }
-.progress-box { display: flex; flex-direction: column; gap: 0.35rem; }
-.progress-label { font-size: 0.85rem; color: #334155; }
-.fail-note { color: #b91c1c; }
-.progress-bar { width: 100%; height: 10px; }
-.error { color: #b91c1c; font-size: 0.85rem; padding: 0.5rem 0.75rem; background: #fee2e2; border-radius: 6px; }
-.modal-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.section-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #334155;
+}
+.period-modes,
+.archive-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.period-modes label,
+.archive-opts label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.period-detail {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+}
+.period-detail select,
+.period-detail input {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+.hint-small {
+  font-size: 0.78rem;
+  color: #64748b;
+}
+.summary {
+  padding: 0.5rem 0.75rem;
+  background: #f1f5f9;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+.info {
+  padding: 0.5rem 0.75rem;
+  background: #dbeafe;
+  color: #1e40af;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+.progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.progress-label {
+  font-size: 0.85rem;
+  color: #334155;
+}
+.fail-note {
+  color: #b91c1c;
+}
+.progress-bar {
+  width: 100%;
+  height: 10px;
+}
+.error {
+  color: #b91c1c;
+  font-size: 0.85rem;
+  padding: 0.5rem 0.75rem;
+  background: #fee2e2;
+  border-radius: 6px;
+}
+.modal-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 </style>

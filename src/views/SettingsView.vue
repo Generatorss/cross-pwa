@@ -13,9 +13,7 @@ const router = useRouter()
 type Tab = 'general' | 'templates' | 'users'
 
 const activeTab = ref<Tab>(
-  route.query.tab === 'templates' ? 'templates'
-  : route.query.tab === 'users' ? 'users'
-  : 'general'
+  route.query.tab === 'templates' ? 'templates' : route.query.tab === 'users' ? 'users' : 'general'
 )
 
 const organization = ref('')
@@ -33,11 +31,14 @@ function setTab(tab: Tab) {
   router.replace({ query: q })
 }
 
-watch(() => route.query.tab, (tab) => {
-  if (tab === 'templates') activeTab.value = 'templates'
-  else if (tab === 'users') activeTab.value = 'users'
-  else activeTab.value = 'general'
-})
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (tab === 'templates') activeTab.value = 'templates'
+    else if (tab === 'users') activeTab.value = 'users'
+    else activeTab.value = 'general'
+  }
+)
 
 onMounted(async () => {
   organization.value = await getSetting(SETTING_KEYS.ORGANIZATION, '')
@@ -47,7 +48,10 @@ onMounted(async () => {
 })
 
 async function saveGeneral() {
-  if (!canEdit.value) { alert('Недостаточно прав для изменения настроек'); return }
+  if (!canEdit.value) {
+    alert('Недостаточно прав для изменения настроек')
+    return
+  }
   const interval = Math.max(5, Math.min(3600, Math.floor(Number(autoSyncInterval.value) || 60)))
   autoSyncInterval.value = interval
 
@@ -58,7 +62,9 @@ async function saveGeneral() {
     await setSetting(SETTING_KEYS.AUTO_SYNC_INTERVAL, String(interval))
     await applyAutoSyncInterval()
     saved.value = true
-    setTimeout(() => { saved.value = false }, 2500)
+    setTimeout(() => {
+      saved.value = false
+    }, 2500)
   } catch (e: any) {
     alert(`Ошибка сохранения: ${e?.message || e}`)
   } finally {
@@ -76,18 +82,24 @@ async function saveGeneral() {
         class="tab-btn"
         :class="{ active: activeTab === 'general' }"
         @click="setTab('general')"
-      >Общие</button>
+      >
+        Общие
+      </button>
       <button
         class="tab-btn"
         :class="{ active: activeTab === 'templates' }"
         @click="setTab('templates')"
-      >Шаблоны</button>
+      >
+        Шаблоны
+      </button>
       <button
         v-if="isAdmin"
         class="tab-btn"
         :class="{ active: activeTab === 'users' }"
         @click="setTab('users')"
-      >Пользователи</button>
+      >
+        Пользователи
+      </button>
     </div>
 
     <div v-if="activeTab === 'general'" class="tab-panel">
@@ -107,8 +119,8 @@ async function saveGeneral() {
       <section class="setting-group">
         <h3>Автосинхронизация</h3>
         <p class="hint">
-          Интервал автоматической синхронизации при наличии неотправленных изменений.
-          Минимум — 5 секунд, максимум — 3600 (1 час). По умолчанию — 60 секунд.
+          Интервал автоматической синхронизации при наличии неотправленных изменений. Минимум — 5
+          секунд, максимум — 3600 (1 час). По умолчанию — 60 секунд.
         </p>
         <label>
           Интервал (в секундах)
@@ -141,29 +153,89 @@ async function saveGeneral() {
 </template>
 
 <style scoped>
-.settings-view { display: flex; flex-direction: column; gap: 1rem; }
-.tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid #e2e8f0; }
+.settings-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid #e2e8f0;
+}
 .tab-btn {
-  padding: 0.5rem 1rem; background: none; border: none; cursor: pointer;
-  font-size: 0.9rem; color: #64748b;
-  border-bottom: 2px solid transparent; margin-bottom: -1px;
+  padding: 0.5rem 1rem;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: #64748b;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
 }
-.tab-btn:hover { color: #1e40af; }
-.tab-btn.active { color: #1e40af; border-bottom-color: #1e40af; font-weight: 600; }
-.tab-panel { padding: 0.5rem 0; display: flex; flex-direction: column; gap: 1.25rem; }
-.setting-group { display: flex; flex-direction: column; gap: 0.5rem; max-width: 600px; }
-.setting-group h3 { font-size: 1rem; color: #334155; }
-.hint { color: #64748b; font-size: 0.85rem; }
-label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; color: #334155; }
+.tab-btn:hover {
+  color: #1e40af;
+}
+.tab-btn.active {
+  color: #1e40af;
+  border-bottom-color: #1e40af;
+  font-weight: 600;
+}
+.tab-panel {
+  padding: 0.5rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 600px;
+}
+.setting-group h3 {
+  font-size: 1rem;
+  color: #334155;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.85rem;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  color: #334155;
+}
 label input {
-  padding: 0.45rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.9rem;
 }
-label input[type=number] { max-width: 160px; }
-.actions { display: flex; gap: 0.75rem; align-items: center; }
+label input[type='number'] {
+  max-width: 160px;
+}
+.actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
 .btn-primary {
-  padding: 0.45rem 0.9rem; background: #1e40af; color: #fff; border: none;
-  border-radius: 6px; cursor: pointer;
+  padding: 0.45rem 0.9rem;
+  background: #1e40af;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
 }
-.btn-primary:disabled { opacity: 0.5; cursor: wait; }
-.saved-flag { color: #16a34a; font-size: 0.85rem; }
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.saved-flag {
+  color: #16a34a;
+  font-size: 0.85rem;
+}
 </style>

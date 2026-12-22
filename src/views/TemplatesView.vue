@@ -2,9 +2,14 @@
 import { ref, onMounted, computed } from 'vue'
 import { pb } from '@/api/pocketbase'
 import {
-  listTemplates, uploadTemplate, setActiveTemplate,
-  deleteTemplate, downloadTemplateFile, downloadSampleTemplate,
-  type TemplateRecord, type TemplateType,
+  listTemplates,
+  uploadTemplate,
+  setActiveTemplate,
+  deleteTemplate,
+  downloadTemplateFile,
+  downloadSampleTemplate,
+  type TemplateRecord,
+  type TemplateType,
 } from '@/utils/templates'
 
 const templates = ref<TemplateRecord[]>([])
@@ -45,8 +50,14 @@ function onFileChange(e: Event) {
 }
 
 async function doUpload() {
-  if (!newName.value.trim()) { alert('Введите название шаблона'); return }
-  if (!newFile.value) { alert('Выберите .xlsx файл'); return }
+  if (!newName.value.trim()) {
+    alert('Введите название шаблона')
+    return
+  }
+  if (!newFile.value) {
+    alert('Выберите .xlsx файл')
+    return
+  }
   uploading.value = true
   try {
     await uploadTemplate(newName.value.trim(), newType.value, newFile.value)
@@ -69,7 +80,9 @@ async function doDownload(t: TemplateRecord) {
     await downloadTemplateFile(t)
   } catch (e: any) {
     alert(`Ошибка скачивания: ${e?.message || e}`)
-  } finally { workingId.value = null }
+  } finally {
+    workingId.value = null
+  }
 }
 
 async function doSetActive(t: TemplateRecord) {
@@ -79,11 +92,16 @@ async function doSetActive(t: TemplateRecord) {
     await load()
   } catch (e: any) {
     alert(`Ошибка: ${e?.message || e}`)
-  } finally { workingId.value = null }
+  } finally {
+    workingId.value = null
+  }
 }
 
 async function doDelete(t: TemplateRecord) {
-  if (!isAdmin.value) { alert('Удаление доступно только администратору'); return }
+  if (!isAdmin.value) {
+    alert('Удаление доступно только администратору')
+    return
+  }
   if (!confirm(`Удалить шаблон «${t.name}»?`)) return
   workingId.value = t.id
   try {
@@ -91,7 +109,9 @@ async function doDelete(t: TemplateRecord) {
     await load()
   } catch (e: any) {
     alert(`Ошибка удаления: ${e?.message || e}`)
-  } finally { workingId.value = null }
+  } finally {
+    workingId.value = null
+  }
 }
 
 async function doSample() {
@@ -131,7 +151,12 @@ async function doSample() {
         </label>
         <label>
           Файл .xlsx
-          <input ref="fileInput" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="onFileChange" />
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            @change="onFileChange"
+          />
         </label>
         <button class="btn-primary" :disabled="uploading" @click="doUpload">
           {{ uploading ? 'Загрузка…' : 'Загрузить' }}
@@ -164,16 +189,29 @@ async function doSample() {
               :class="{ disabled: workingId === t.id }"
               title="Нажмите, чтобы активировать"
               @click="doSetActive(t)"
-            >активировать</span>
+              >активировать</span
+            >
             <span v-else class="badge">—</span>
           </td>
           <td class="file-cell">{{ t.file }}</td>
           <td class="actions">
-            <button class="btn-link" :disabled="workingId === t.id" @click="doDownload(t)">Скачать</button>
-            <button v-if="!t.is_default && canEdit" class="btn-link" :disabled="workingId === t.id" @click="doSetActive(t)">
+            <button class="btn-link" :disabled="workingId === t.id" @click="doDownload(t)">
+              Скачать
+            </button>
+            <button
+              v-if="!t.is_default && canEdit"
+              class="btn-link"
+              :disabled="workingId === t.id"
+              @click="doSetActive(t)"
+            >
               Активировать
             </button>
-            <button v-if="isAdmin" class="btn-link danger" :disabled="workingId === t.id" @click="doDelete(t)">
+            <button
+              v-if="isAdmin"
+              class="btn-link danger"
+              :disabled="workingId === t.id"
+              @click="doDelete(t)"
+            >
               Удалить
             </button>
           </td>
@@ -184,40 +222,142 @@ async function doSample() {
 </template>
 
 <style scoped>
-.templates-view { display: flex; flex-direction: column; gap: 1rem; }
-.hint { color: #64748b; font-size: 0.9rem; }
-.toolbar { display: flex; gap: 0.5rem; }
+.templates-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.hint {
+  color: #64748b;
+  font-size: 0.9rem;
+}
+.toolbar {
+  display: flex;
+  gap: 0.5rem;
+}
 .upload-card {
-  padding: 0.9rem; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc;
-  display: flex; flex-direction: column; gap: 0.75rem;
+  padding: 0.9rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
-.upload-card h3 { font-size: 0.95rem; color: #334155; }
-.upload-row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
-.upload-row label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: #334155; }
-.upload-row input, .upload-row select {
-  padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.85rem;
+.upload-card h3 {
+  font-size: 0.95rem;
+  color: #334155;
 }
-.upload-row input[type=file] { padding: 0.2rem; }
-.btn-primary { padding: 0.45rem 0.9rem; background: #1e40af; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: wait; }
+.upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+}
+.upload-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: #334155;
+}
+.upload-row input,
+.upload-row select {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+.upload-row input[type='file'] {
+  padding: 0.2rem;
+}
+.btn-primary {
+  padding: 0.45rem 0.9rem;
+  background: #1e40af;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
 .btn-secondary {
-  padding: 0.45rem 0.9rem; background: #fff; color: #1e40af;
-  border: 1px solid #1e40af; border-radius: 6px; cursor: pointer;
+  padding: 0.45rem 0.9rem;
+  background: #fff;
+  color: #1e40af;
+  border: 1px solid #1e40af;
+  border-radius: 6px;
+  cursor: pointer;
 }
-.btn-link { background: none; border: none; cursor: pointer; color: #1e40af; margin-left: 0.5rem; }
-.btn-link.danger { color: #b91c1c; }
-.btn-link:disabled { opacity: 0.4; cursor: wait; }
-.status { color: #334155; font-size: 0.9rem; }
-.templates-table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
-.templates-table th, .templates-table td {
-  padding: 0.5rem 0.75rem; border-bottom: 1px solid #e2e8f0; text-align: left; font-size: 0.9rem;
+.btn-link {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #1e40af;
+  margin-left: 0.5rem;
 }
-.templates-table th { background: #f1f5f9; font-weight: 600; }
-.file-cell { font-family: monospace; color: #475569; font-size: 0.85rem; }
-.actions { text-align: right; white-space: nowrap; }
-.badge { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 10px; font-size: 0.75rem; background: #e5e7eb; color: #374151; }
-.badge-active { background: #dcfce7; color: #166534; }
-.badge-clickable { background: #e0e7ff; color: #1e40af; cursor: pointer; }
-.badge-clickable:hover { background: #c7d2fe; }
-.badge-clickable.disabled { opacity: 0.5; cursor: wait; }
+.btn-link.danger {
+  color: #b91c1c;
+}
+.btn-link:disabled {
+  opacity: 0.4;
+  cursor: wait;
+}
+.status {
+  color: #334155;
+  font-size: 0.9rem;
+}
+.templates-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.templates-table th,
+.templates-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+  font-size: 0.9rem;
+}
+.templates-table th {
+  background: #f1f5f9;
+  font-weight: 600;
+}
+.file-cell {
+  font-family: monospace;
+  color: #475569;
+  font-size: 0.85rem;
+}
+.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.badge {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  background: #e5e7eb;
+  color: #374151;
+}
+.badge-active {
+  background: #dcfce7;
+  color: #166534;
+}
+.badge-clickable {
+  background: #e0e7ff;
+  color: #1e40af;
+  cursor: pointer;
+}
+.badge-clickable:hover {
+  background: #c7d2fe;
+}
+.badge-clickable.disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
 </style>

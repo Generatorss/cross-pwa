@@ -6,29 +6,60 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue') },
-	{ path: '/bootstrap', name: 'bootstrap', component: () => import('@/views/BootstrapView.vue') },
+    { path: '/bootstrap', name: 'bootstrap', component: () => import('@/views/BootstrapView.vue') },
     { path: '/objects', name: 'objects', component: () => import('@/views/ObjectsView.vue') },
     { path: '/journal', name: 'journal', component: () => import('@/views/JournalView.vue') },
-    
-	{ path: '/audit', name: 'audit', component: () => import('@/views/AuditLogView.vue') },
-	
-	{ path: '/scheme', name: 'scheme', component: () => import('@/views/SchemeView.vue') },
-    { path: '/objects/:objectId/cabinets', name: 'cabinets', component: () => import('@/views/CabinetsView.vue') },
-    
-	{ path: '/cables', name: 'cables', component: () => import('@/views/CablesView.vue') },
-	{ path: '/cables/:cableId', name: 'cable-detail', component: () => import('@/views/CableDetailView.vue') },
-	
-	{ path: '/cabinets/:cabinetId/racks', name: 'racks', component: () => import('@/views/RacksView.vue') },
-    { path: '/racks/:rackId/boxes', name: 'boxes', component: () => import('@/views/BoxesView.vue') },
-    { path: '/boxes/:boxId/plints', name: 'plints', component: () => import('@/views/PlintsView.vue') },
-    { path: '/plints/:plintId/pairs', name: 'pairs', component: () => import('@/views/PairsView.vue') },
-    { path: '/pairs/:pairId', name: 'pair-detail', component: () => import('@/views/PairDetailView.vue') },
+
+    { path: '/audit', name: 'audit', component: () => import('@/views/AuditLogView.vue') },
+
+    { path: '/scheme', name: 'scheme', component: () => import('@/views/SchemeView.vue') },
+    {
+      path: '/objects/:objectId/cabinets',
+      name: 'cabinets',
+      component: () => import('@/views/CabinetsView.vue'),
+    },
+
+    { path: '/cables', name: 'cables', component: () => import('@/views/CablesView.vue') },
+    {
+      path: '/cables/:cableId',
+      name: 'cable-detail',
+      component: () => import('@/views/CableDetailView.vue'),
+    },
+
+    {
+      path: '/cabinets/:cabinetId/racks',
+      name: 'racks',
+      component: () => import('@/views/RacksView.vue'),
+    },
+    {
+      path: '/racks/:rackId/boxes',
+      name: 'boxes',
+      component: () => import('@/views/BoxesView.vue'),
+    },
+    {
+      path: '/boxes/:boxId/plints',
+      name: 'plints',
+      component: () => import('@/views/PlintsView.vue'),
+    },
+    {
+      path: '/plints/:plintId/pairs',
+      name: 'pairs',
+      component: () => import('@/views/PairsView.vue'),
+    },
+    {
+      path: '/pairs/:pairId',
+      name: 'pair-detail',
+      component: () => import('@/views/PairDetailView.vue'),
+    },
     { path: '/lines', name: 'lines', component: () => import('@/views/LinesView.vue') },
-    { path: '/fault-types', name: 'fault-types', component: () => import('@/views/FaultTypesView.vue') },
-    
-	{ path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
-	{ path: '/settings/templates', redirect: { path: '/settings', query: { tab: 'templates' } } },
-	
+    {
+      path: '/fault-types',
+      name: 'fault-types',
+      component: () => import('@/views/FaultTypesView.vue'),
+    },
+
+    { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
+    { path: '/settings/templates', redirect: { path: '/settings', query: { tab: 'templates' } } },
   ],
 })
 

@@ -20,7 +20,7 @@ export interface ClearProgress {
 }
 
 function delay(ms: number): Promise<void> {
-  return new Promise(r => setTimeout(r, ms))
+  return new Promise((r) => setTimeout(r, ms))
 }
 
 function downloadBlob(blob: Blob, fileName: string) {
@@ -42,24 +42,35 @@ function csvEscape(v: any): string {
 
 function entriesToCsv(entries: ChangeLogEntry[]): string {
   const header = [
-    'Дата', 'Пользователь ID', 'Email', 'Операция',
-    'Сущность (код)', 'Сущность (название)', 'ID сущности',
-    'Было', 'Стало', 'ID записи',
+    'Дата',
+    'Пользователь ID',
+    'Email',
+    'Операция',
+    'Сущность (код)',
+    'Сущность (название)',
+    'ID сущности',
+    'Было',
+    'Стало',
+    'ID записи',
   ]
   const lines = [header.join(';')]
   for (const e of entries) {
-    lines.push([
-      e.created || '',
-      e.user_id || '',
-      e.user_email || '',
-      e.op,
-      e.entity,
-      entityLabel(e.entity),
-      e.entity_id,
-      e.before ? JSON.stringify(e.before) : '',
-      e.after ? JSON.stringify(e.after) : '',
-      e.id,
-    ].map(csvEscape).join(';'))
+    lines.push(
+      [
+        e.created || '',
+        e.user_id || '',
+        e.user_email || '',
+        e.op,
+        e.entity,
+        entityLabel(e.entity),
+        e.entity_id,
+        e.before ? JSON.stringify(e.before) : '',
+        e.after ? JSON.stringify(e.after) : '',
+        e.id,
+      ]
+        .map(csvEscape)
+        .join(';')
+    )
   }
   return lines.join('\r\n')
 }
@@ -93,7 +104,8 @@ export async function clearAuditPeriod(
 ): Promise<ClearProgress> {
   if (pbUrlMissing) throw new Error('VITE_PB_URL не задан — очистка на сервере невозможна')
   if (!pb.authStore.isValid) throw new Error('Требуется авторизация')
-  if (pb.authStore.model?.role !== 'admin') throw new Error('Очистка доступна только администратору')
+  if (pb.authStore.model?.role !== 'admin')
+    throw new Error('Очистка доступна только администратору')
   if (!navigator.onLine) throw new Error('Требуется подключение к серверу для очистки журнала')
 
   const progress: ClearProgress = {
@@ -128,7 +140,7 @@ export async function clearAuditPeriod(
   progress.phase = 'local'
   onProgress?.({ ...progress })
 
-  const ids = entries.map(e => e.id)
+  const ids = entries.map((e) => e.id)
   const idSet = new Set(ids)
   try {
     await db.changeLog.bulkDelete(ids)
@@ -139,10 +151,13 @@ export async function clearAuditPeriod(
   // 3. Убираем pending-операции из outbox по удалённым записям (чтобы не «воскресли»)
   try {
     const affectedOutbox = await db.outbox
-      .where('collection').equals('change_log')
-      .filter(item => idSet.has(item.recordId))
+      .where('collection')
+      .equals('change_log')
+      .filter((item) => idSet.has(item.recordId))
       .toArray()
-    const outboxIds = affectedOutbox.map(i => i.id).filter((x): x is number => typeof x === 'number')
+    const outboxIds = affectedOutbox
+      .map((i) => i.id)
+      .filter((x): x is number => typeof x === 'number')
     if (outboxIds.length) await db.outbox.bulkDelete(outboxIds)
   } catch (e) {
     console.error('outbox cleanup failed', e)

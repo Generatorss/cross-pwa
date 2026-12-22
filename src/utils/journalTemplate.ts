@@ -82,7 +82,7 @@ function findTemplateRows(ws: ExcelJS.Worksheet): number[] {
   for (let r = 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r)
     let found = false
-    row.eachCell({ includeEmpty: false }, cell => {
+    row.eachCell({ includeEmpty: false }, (cell) => {
       if (cellHasTag(cell)) found = true
     })
     if (found) out.push(r)
@@ -138,7 +138,7 @@ function applyHorizontal(
 ) {
   const snap = snapshotRow(ws.getRow(tplRowNum))
 
-  const sizes = groups.map(g => data.rows.slice(g * 25, (g + 1) * 25).length)
+  const sizes = groups.map((g) => data.rows.slice(g * 25, (g + 1) * 25).length)
   const rowCount = Math.max(0, ...sizes)
   if (rowCount === 0) {
     ws.spliceRows(tplRowNum, 1)
@@ -173,7 +173,7 @@ export function applyTemplateToWorksheet(
   // Заголовок + легенда (если оба в одной ячейке — rich text)
   for (let r = 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r)
-    row.eachCell({ includeEmpty: false }, cell => {
+    row.eachCell({ includeEmpty: false }, (cell) => {
       if (typeof cell.value !== 'string') return
       const v = cell.value
       const hasHdr = v.includes('<ЗаголовокБокса>')
@@ -250,7 +250,11 @@ export function cloneWorksheet(
   const merges = (source as any).model?.merges
   if (Array.isArray(merges)) {
     for (const m of merges) {
-      try { dst.mergeCells(m) } catch { /* ignore */ }
+      try {
+        dst.mergeCells(m)
+      } catch {
+        /* ignore */
+      }
     }
   }
 
@@ -273,7 +277,7 @@ export interface CoverContext {
 export function applyCoverTemplate(ws: ExcelJS.Worksheet, ctx: CoverContext): void {
   for (let r = 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r)
-    row.eachCell({ includeEmpty: false }, cell => {
+    row.eachCell({ includeEmpty: false }, (cell) => {
       if (typeof cell.value !== 'string') return
       if (!/<[А-Яа-яA-Za-z0-9_]+>/.test(cell.value)) return
       cell.value = cell.value
