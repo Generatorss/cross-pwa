@@ -1,9 +1,9 @@
-import ExcelJS from 'exceljs'
+import type { Workbook, Worksheet, Cell, Row } from 'exceljs'
 import { type JournalBoxData, type JournalPairRow } from './journalData'
 
 const ROW_TAG_RE = /<(НазваниеЛинии|НазваниеЛинииА|НазваниеЛинииБ|№|Адрес|АдресА|АдресБ)>/
 
-function cellHasTag(cell: ExcelJS.Cell): boolean {
+function cellHasTag(cell: Cell): boolean {
   return typeof cell.value === 'string' && ROW_TAG_RE.test(cell.value)
 }
 
@@ -41,7 +41,7 @@ interface CellSnap {
   numFmt: any
 }
 
-function snapshotRow(row: ExcelJS.Row): { cells: CellSnap[]; height: number | undefined } {
+function snapshotRow(row: Row): { cells: CellSnap[]; height: number | undefined } {
   const cells: CellSnap[] = []
   row.eachCell({ includeEmpty: true }, (cell, col) => {
     cells.push({
@@ -58,7 +58,7 @@ function snapshotRow(row: ExcelJS.Row): { cells: CellSnap[]; height: number | un
 }
 
 function applySnap(
-  row: ExcelJS.Row,
+  row: Row,
   snap: CellSnap,
   pair: JournalPairRow | null,
   headerText: string,
@@ -77,7 +77,7 @@ function applySnap(
   if (snap.numFmt) cell.numFmt = snap.numFmt
 }
 
-function findTemplateRows(ws: ExcelJS.Worksheet): number[] {
+function findTemplateRows(ws: Worksheet): number[] {
   const out: number[] = []
   for (let r = 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r)
@@ -90,7 +90,7 @@ function findTemplateRows(ws: ExcelJS.Worksheet): number[] {
   return out
 }
 
-function getGroupsInRow(ws: ExcelJS.Worksheet, r: number): number[] {
+function getGroupsInRow(ws: Worksheet, r: number): number[] {
   const row = ws.getRow(r)
   const groups = new Set<number>()
   row.eachCell({ includeEmpty: false }, (cell, col) => {
@@ -100,7 +100,7 @@ function getGroupsInRow(ws: ExcelJS.Worksheet, r: number): number[] {
 }
 
 function applyVertical(
-  ws: ExcelJS.Worksheet,
+  ws: Worksheet,
   data: JournalBoxData,
   templateRowNums: number[],
   headerText: string,
@@ -109,12 +109,10 @@ function applyVertical(
   for (let i = templateRowNums.length - 1; i >= 0; i--) {
     const tplRowNum = templateRowNums[i]
     const blockPairs = data.rows.slice(i * 25, (i + 1) * 25)
-
     if (blockPairs.length === 0) {
       ws.spliceRows(tplRowNum, 1)
       continue
     }
-
     const snap = snapshotRow(ws.getRow(tplRowNum))
     for (let j = 0; j < blockPairs.length - 1; j++) {
       ws.insertRow(tplRowNum + 1, [])
@@ -129,7 +127,7 @@ function applyVertical(
 }
 
 function applyHorizontal(
-  ws: ExcelJS.Worksheet,
+  ws: Worksheet,
   data: JournalBoxData,
   tplRowNum: number,
   groups: number[],
@@ -137,16 +135,13 @@ function applyHorizontal(
   legendText: string
 ) {
   const snap = snapshotRow(ws.getRow(tplRowNum))
-
   const sizes = groups.map((g) => data.rows.slice(g * 25, (g + 1) * 25).length)
   const rowCount = Math.max(0, ...sizes)
   if (rowCount === 0) {
     ws.spliceRows(tplRowNum, 1)
     return
   }
-
   for (let i = 0; i < rowCount - 1; i++) ws.insertRow(tplRowNum + 1, [])
-
   for (let i = 0; i < rowCount; i++) {
     const row = ws.getRow(tplRowNum + i)
     for (const c of snap.cells) {
@@ -165,7 +160,7 @@ function applyHorizontal(
  * Поддерживает горизонтальный (одна строка-образец, 4 блока в колонках) и вертикальный (4 строки-образца) форматы.
  */
 export function applyTemplateToWorksheet(
-  ws: ExcelJS.Worksheet,
+  ws: Worksheet,
   data: JournalBoxData,
   headerText: string,
   legendText: string
@@ -179,20 +174,17 @@ export function applyTemplateToWorksheet(
       const hasHdr = v.includes('<ЗаголовокБокса>')
       const hasLeg = v.includes('<Легенда>')
       if (!hasHdr && !hasLeg) return
-
       if (hasHdr && hasLeg) {
         const parts: any[] = []
         const beforeHdr = v.split('<ЗаголовокБокса>')[0] || ''
         const afterHdr = v.split('<ЗаголовокБокса>')[1] || ''
         const between = afterHdr.split('<Легенда>')[0] || ''
         const afterLeg = afterHdr.split('<Легенда>')[1] || ''
-
         if (beforeHdr) parts.push({ font: { size: 10 }, text: beforeHdr })
         parts.push({ font: { bold: true, size: 11 }, text: headerText })
         if (between) parts.push({ font: { size: 10 }, text: between })
         parts.push({ font: { size: 10 }, text: legendText })
         if (afterLeg) parts.push({ font: { size: 10 }, text: afterLeg })
-
         cell.value = { richText: parts }
       } else if (hasHdr) {
         cell.value = v.replace(/<ЗаголовокБокса>/g, headerText)
@@ -201,12 +193,10 @@ export function applyTemplateToWorksheet(
       }
     })
   }
-
   const templateRowNums = findTemplateRows(ws)
   if (templateRowNums.length === 0) {
     throw new Error('В шаблоне не найдены строки-образцы (теги <НазваниеЛинии>, <№>, <Адрес>)')
   }
-
   if (templateRowNums.length === 1) {
     const groups = getGroupsInRow(ws, templateRowNums[0])
     if (groups.length > 1) {
@@ -214,28 +204,20 @@ export function applyTemplateToWorksheet(
       return
     }
   }
-
   applyVertical(ws, data, templateRowNums, headerText, legendText)
 }
 
 /** Клонирует worksheet (стили, merge, pageSetup) в новую книгу. */
-export function cloneWorksheet(
-  wb: ExcelJS.Workbook,
-  source: ExcelJS.Worksheet,
-  name: string
-): ExcelJS.Worksheet {
+export function cloneWorksheet(wb: Workbook, source: Worksheet, name: string): Worksheet {
   const dst = wb.addWorksheet(name)
-
-  source.columns.forEach((col, i) => {
+  source.columns.forEach((col: any, i: number) => {
     if (col && col.width) dst.getColumn(i + 1).width = col.width
   })
-
   dst.pageSetup = { ...source.pageSetup }
-
   for (let r = 1; r <= source.rowCount; r++) {
     const srcRow = source.getRow(r)
     const dstRow = dst.getRow(r)
-    srcRow.eachCell({ includeEmpty: true }, (srcCell, col) => {
+    srcRow.eachCell({ includeEmpty: true }, (srcCell: any, col: number) => {
       const dstCell = dstRow.getCell(col)
       dstCell.value = srcCell.value
       dstCell.font = srcCell.font
@@ -246,7 +228,6 @@ export function cloneWorksheet(
     })
     dstRow.height = srcRow.height
   }
-
   const merges = (source as any).model?.merges
   if (Array.isArray(merges)) {
     for (const m of merges) {
@@ -257,12 +238,10 @@ export function cloneWorksheet(
       }
     }
   }
-
   return dst
 }
 
 // === Обложка ===
-
 export interface CoverContext {
   title: string
   objectName: string
@@ -274,7 +253,7 @@ export interface CoverContext {
 }
 
 /** Применяет шаблон обложки: заменяет теги <Заголовок>, <Объект>, <Шкаф>, <Организация>, <Дата>, <Год>, <Пользователь>. */
-export function applyCoverTemplate(ws: ExcelJS.Worksheet, ctx: CoverContext): void {
+export function applyCoverTemplate(ws: Worksheet, ctx: CoverContext): void {
   for (let r = 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r)
     row.eachCell({ includeEmpty: false }, (cell) => {
