@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import { pb } from '@/api/pocketbase'
+import { ref, onMounted } from 'vue'
+import { useAuth } from '@/composables/useAuth'
 import {
   listTemplates,
+  refreshTemplates,
   uploadTemplate,
   setActiveTemplate,
   deleteTemplate,
@@ -12,18 +13,17 @@ import {
   type TemplateType,
 } from '@/utils/templates'
 
+const { isAdmin, canEdit } = useAuth()
+
 const templates = ref<TemplateRecord[]>([])
 const loading = ref(false)
 const uploading = ref(false)
+const refreshing = ref(false)
 const workingId = ref<string | null>(null)
-
 const newName = ref('')
 const newType = ref<TemplateType>('journal_page')
 const newFile = ref<File | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
-
-const isAdmin = computed(() => pb.authStore.model?.role === 'admin')
-const canEdit = computed(() => ['admin', 'editor'].includes(pb.authStore.model?.role || ''))
 
 const TYPE_LABELS: Record<TemplateType, string> = {
   journal_page: 'Страница журнала',
@@ -102,15 +102,41 @@ async function doDelete(t: TemplateRecord) {
     alert('Удаление доступно только администратору')
     return
   }
-  if (!confirm(`Удалить шаблон «${t.name}»?`)) return
+  const typeLabel = TYPE_LABELS[t.type] || t.type
+  // Предупреждение при удалении активного шаблона.
+  const message = t.is_default
+    ? `Шаблон «${t.name}» сейчас АКТИВНЫЙ для типа «${typeLabel}».\n\n` +
+      'После удаления журнал будет формироваться по встроенному шаблону, ' +
+      'пока вы не активируете другой.\n\nУдалить активный шаблон?'
+    : `Удалить шаблон «${t.name}»?`
+  if (!confirm(message)) return
   workingId.value = t.id
   try {
     await deleteTemplate(t.id)
     await load()
+    // Если запись вернулась в список — удаление не подтверждено сервером.
+    if (templates.value.some((item) => item.id === t.id)) {
+      alert(
+        'Шаблон остался в списке: сервер не подтвердил удаление. ' +
+          'Проверьте подключение и повторите.'
+      )
+    }
   } catch (e: any) {
     alert(`Ошибка удаления: ${e?.message || e}`)
   } finally {
     workingId.value = null
+  }
+}
+
+async function doRefresh() {
+  refreshing.value = true
+  try {
+    await refreshTemplates()
+    await load()
+  } catch (e: any) {
+    alert(`Не удалось обновить список: ${e?.message || e}`)
+  } finally {
+    refreshing.value = false
   }
 }
 
@@ -130,8 +156,11 @@ async function doSample() {
       (используется в «Журнале» при включённой галочке «Применить шаблон»).
     </p>
 
-    <div class="toolbar">
+        <div class="toolbar">
       <button class="btn-secondary" @click="doSample">Скачать пример шаблона</button>
+      <button class="btn-secondary" :disabled="refreshing" @click="doRefresh">
+        {{ refreshing ? 'Обновление…' : 'Обновить список' }}
+      </button>
     </div>
 
     <section v-if="canEdit" class="upload-card">

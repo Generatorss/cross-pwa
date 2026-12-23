@@ -1,35 +1,35 @@
 #!/bin/sh
-# Защита от изменения ключевых файлов ИИ-агентом.
-# Обход для человека: ALLOW_PROTECTED=1 git commit ...
+# Разрешения агента (белый список):
+#   - НОВЫЕ файлы src/**/*.test.ts
+#   - docs/AGENT-LOG.md
+# Всё остальное запрещено, включая правку существующих тестов.
+# Человек обходит: ALLOW_PROTECTED=1 git commit ...
 
-if [ "$ALLOW_PROTECTED" = "1" ]; then
-  exit 0
-fi
+[ "$ALLOW_PROTECTED" = "1" ] && exit 0
 
-PROTECTED='^(AGENTS\.md|docs/PROJECT-RULES\.md|docs/AGENT-TASKS\.md|docs/TZ-Std-v1\.1\.md|docs/TZ-Spec\.md|docs/archive/|\.github/|\.git-hooks/|pb_migrations/|src/db/index\.ts|package\.json|package-lock\.json|eslint\.config\.js|tsconfig|vite\.config\.ts)'
+ALL=$(git diff --cached --name-only)
+[ -z "$ALL" ] && exit 0
 
-CHANGED=$(git diff --cached --name-only --diff-filter=ACMRD)
-BLOCKED=$(printf '%s\n' "$CHANGED" | grep -E "$PROTECTED" || true)
+ADDED=$(git diff --cached --name-only --diff-filter=A)
 
-if [ -n "$BLOCKED" ]; then
-  echo ""
-  echo "ОТКЛОНЕНО: затронуты защищённые пути:"
-  printf '%s\n' "$BLOCKED" | sed 's/^/  - /'
-  echo ""
-  echo "Агент не имеет права их менять. См. AGENTS.md."
-  echo "Человек может обойти: ALLOW_PROTECTED=1 git commit ..."
-  echo ""
-  exit 1
-fi
+OUTSIDE=$(printf '%s\n' "$ALL" | grep -vE '^(src/.+\.test\.ts|docs/AGENT-LOG\.md)$')
+CHANGED=$(printf '%s\n' "$ALL" | grep -E '^src/.+\.test\.ts$' | grep -vxF "$ADDED")
 
-# Существующие src-файлы агенту тоже менять нельзя: разрешены только новые.
-MODIFIED_SRC=$(git diff --cached --name-only --diff-filter=MD | grep -E '^src/' || true)
-if [ -n "$MODIFIED_SRC" ]; then
+if [ -n "$OUTSIDE" ] || [ -n "$CHANGED" ]; then
   echo ""
-  echo "ОТКЛОНЕНО: изменены существующие файлы src/:"
-  printf '%s\n' "$MODIFIED_SRC" | sed 's/^/  - /'
+  echo "ОТКЛОНЕНО: агенту разрешены только новые *.test.ts и docs/AGENT-LOG.md"
+  if [ -n "$OUTSIDE" ]; then
+    echo ""
+    echo "Запрещённые пути:"
+    printf '%s\n' "$OUTSIDE" | sed 's/^/  - /'
+  fi
+  if [ -n "$CHANGED" ]; then
+    echo ""
+    echo "Правка существующих тестов (разрешено только добавление):"
+    printf '%s\n' "$CHANGED" | sed 's/^/  - /'
+  fi
   echo ""
-  echo "Разрешено только ДОБАВЛЯТЬ новые *.test.ts. См. AGENTS.md."
+  echo "См. AGENTS.md. Человек обходит: ALLOW_PROTECTED=1 git commit ..."
   echo ""
   exit 1
 fi

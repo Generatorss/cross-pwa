@@ -27,7 +27,7 @@ function withCollection<T extends { collectionId?: string; collectionName?: stri
   return { ...record, collectionName: COLLECTION }
 }
 
-async function syncTemplatesFromServer(): Promise<void> {
+async function syncTemplatesFromServer(rethrow = false): Promise<void> {
   try {
     const items = await pb.collection(COLLECTION).getFullList({ sort: '-updated' })
     const now = new Date().toISOString()
@@ -55,6 +55,8 @@ async function syncTemplatesFromServer(): Promise<void> {
     lastSyncAt = Date.now()
   } catch (e) {
     console.warn('Шаблоны: сервер недоступен, работаем из локального кэша:', e)
+    // При явном обновлении списка ошибку нужно показать, а не проглотить.
+    if (rethrow) throw e
   }
 }
 
@@ -63,6 +65,21 @@ async function refreshIfOnline(): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return
   if (Date.now() - lastSyncAt < SYNC_TTL_MS) return
   await syncTemplatesFromServer()
+}
+
+/**
+ * Принудительное обновление списка с сервера, минуя 30-секундный кэш.
+ * Бросает ошибку, если сети нет или сервер не ответил — чтобы UI это показал.
+ */
+export async function refreshTemplates(): Promise<void> {
+  if (pbUrlMissing) {
+    throw new Error('VITE_PB_URL не задан — обновление с сервера недоступно.')
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('Нет сети: показан локальный список шаблонов.')
+  }
+  lastSyncAt = 0
+  await syncTemplatesFromServer(true)
 }
 
 async function fetchXlsx(url: string): Promise<ArrayBuffer | null> {
@@ -205,14 +222,20 @@ export async function setActiveTemplate(id: string, type: TemplateType): Promise
 }
 
 export async function deleteTemplate(id: string): Promise<void> {
-  await db.templates.delete(id)
-  if (pbUrlMissing) return
+  if (pbUrlMissing) {
+    throw new Error('Удаление шаблона требует подключения к серверу.')
+  }
+  // Сначала сервер: иначе через 30 секунд кэш вернёт удалённую запись обратно.
   try {
     await pb.collection(COLLECTION).delete(id)
-    lastSyncAt = Date.now()
-  } catch (e) {
-    console.warn('Шаблоны: удалено локально, сервер недоступен:', e)
+  } catch (e: any) {
+    if (e?.status !== 404) {
+      throw new Error(`Сервер не удалил шаблон: ${e?.message || e}`)
+    }
+    // 404 — на сервере записи уже нет, просто чистим локальную копию.
   }
+  await db.templates.delete(id)
+  lastSyncAt = 0
 }
 
 function saveBlob(blob: Blob, fileName: string): void {
