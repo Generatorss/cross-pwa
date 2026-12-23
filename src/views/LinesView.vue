@@ -64,11 +64,15 @@ async function remove(id: string) {
     return
   try {
     const now = new Date().toISOString()
-    // Отвязка пар и удаление линии фиксируются одной локальной транзакцией.
-    await db.transaction('rw', db.pairs, db.lines, db.outbox, db.meta, async () => {
+    // Отвязка пар и удаление линии — одна атомарная транзакция.
+    // db.changeLog обязателен: его используют внутренние транзакции
+    // saveUpdate/saveDelete; без него вложенные транзакции не смогут
+    // присоединиться и атомарность будет нарушена.
+    await db.transaction('rw', db.pairs, db.lines, db.outbox, db.meta, db.changeLog, async () => {
       for (const p of linkedPairs) await saveUpdate('pairs', p.id, { line: '' }, now)
       await saveDelete('lines', id, now)
     })
+    await crud.load()
     await refreshPending()
   } catch (e: any) {
     alert(`Ошибка удаления: ${e.message}`)
@@ -79,7 +83,9 @@ async function sync() {
   syncStatus.value = 'Синхронизация…'
   try {
     const r = await syncAll()
-    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${r.failed ? `, ошибок: ${r.failed}` : ''}${r.conflicted ? `, конфликтов: ${r.conflicted}` : ''}`
+    syncStatus.value = `Отправлено: ${r.pushed}, получено: ${r.pulled}${
+      r.failed ? `, ошибок: ${r.failed}` : ''
+    }${r.conflicted ? `, конфликтов: ${r.conflicted}` : ''}`
     await crud.load()
     await refreshPending()
   } catch (e: any) {
@@ -102,15 +108,12 @@ onMounted(async () => {
         <button @click="sync">Синхронизировать</button>
       </div>
     </div>
-
     <p v-if="syncStatus" class="sync-status">{{ syncStatus }}</p>
-
     <p class="hint">
       Линия — сквозная логическая цепь через несколько объектов (например, «Громкая связь»,
       «Магнитофон объекта 1 — Зап. устр. объекта 4»). На разных объектах она занимает разные пары,
       но называется одинаково.
     </p>
-
     <p v-if="isViewer" class="readonly-hint">Режим просмотра: добавление и правка недоступны.</p>
     <form v-if="canEdit" @submit.prevent="save" class="form">
       <input v-model="form.name" placeholder="Название линии *" required size="50" />
@@ -118,7 +121,6 @@ onMounted(async () => {
       <button type="submit">{{ editingId ? 'Сохранить' : 'Добавить' }}</button>
       <button v-if="editingId" type="button" @click="cancelEdit">Отмена</button>
     </form>
-
     <table v-if="crud.items.value.length">
       <thead>
         <tr>

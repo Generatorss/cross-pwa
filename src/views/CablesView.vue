@@ -176,21 +176,22 @@ async function remove(cable: any) {
     alert('Удаление доступно только администратору')
     return
   }
-
   const stats = statsFor(cable.id)
   const msg = stats.total
-    ? `Удалить кабель «${cable.name}»?\n\nЖил: ${stats.total} (подключено ${stats.connected}, свободно ${stats.free}) — они тоже будут удалены.`
+    ? `Удалить кабель «${cable.name}»?\nЖил: ${stats.total} (подключено ${stats.connected}, свободно ${stats.free}) — они тоже будут удалены.`
     : `Удалить кабель «${cable.name}»?`
   if (!confirm(msg)) return
-
   try {
-    if (stats.total > 0) {
-      const cores = await db.cores.where('cable').equals(cable.id).toArray()
-      for (const c of cores) {
-        await saveDelete('cores', c.id)
+    // Каскадное удаление в одной транзакции: либо удаляется всё, либо ничего.
+    await db.transaction('rw', db.cores, db.cables, db.outbox, db.meta, db.changeLog, async () => {
+      if (stats.total > 0) {
+        const cores = await db.cores.where('cable').equals(cable.id).toArray()
+        for (const c of cores) {
+          await saveDelete('cores', c.id)
+        }
       }
-    }
-    await saveDelete('cables', cable.id)
+      await saveDelete('cables', cable.id)
+    })
     if (editingId.value === cable.id) cancelForm()
     await load()
   } catch (e: any) {
