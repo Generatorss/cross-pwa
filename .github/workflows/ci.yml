@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, chore/ai-setup ]
+    branches: [ main, chore/ai-setup, 'agent/**' ]
   pull_request:
     branches: [ main ]
 

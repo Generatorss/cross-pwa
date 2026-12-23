@@ -1,0 +1,37 @@
+#!/bin/sh
+# Разрешения агента (белый список):
+#   - НОВЫЕ файлы src/**/*.test.ts
+#   - docs/AGENT-LOG.md
+# Всё остальное запрещено, включая правку существующих тестов.
+# Человек обходит: ALLOW_PROTECTED=1 git commit ...
+
+[ "$ALLOW_PROTECTED" = "1" ] && exit 0
+
+ALL=$(git diff --cached --name-only)
+[ -z "$ALL" ] && exit 0
+
+ADDED=$(git diff --cached --name-only --diff-filter=A)
+
+OUTSIDE=$(printf '%s\n' "$ALL" | grep -vE '^(src/.+\.test\.ts|docs/AGENT-LOG\.md)$')
+CHANGED=$(printf '%s\n' "$ALL" | grep -E '^src/.+\.test\.ts$' | grep -vxF "$ADDED")
+
+if [ -n "$OUTSIDE" ] || [ -n "$CHANGED" ]; then
+  echo ""
+  echo "ОТКЛОНЕНО: агенту разрешены только новые *.test.ts и docs/AGENT-LOG.md"
+  if [ -n "$OUTSIDE" ]; then
+    echo ""
+    echo "Запрещённые пути:"
+    printf '%s\n' "$OUTSIDE" | sed 's/^/  - /'
+  fi
+  if [ -n "$CHANGED" ]; then
+    echo ""
+    echo "Правка существующих тестов (разрешено только добавление):"
+    printf '%s\n' "$CHANGED" | sed 's/^/  - /'
+  fi
+  echo ""
+  echo "См. AGENTS.md. Человек обходит: ALLOW_PROTECTED=1 git commit ..."
+  echo ""
+  exit 1
+fi
+
+exit 0
