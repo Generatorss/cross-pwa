@@ -13,5 +13,9 @@ pb.authStore.loadFromCookie(document.cookie)
 void switchUserDatabase(pb.authStore.model?.id || null)
 pb.authStore.onChange(() => {
   void switchUserDatabase(pb.authStore.model?.id || null)
-  document.cookie = pb.authStore.exportToCookie({ httpOnly: false })
+  document.cookie = pb.authStore.exportToCookie({
+  httpOnly: false,
+  secure: location.protocol === 'https:',
+  sameSite: 'strict',
+  })
 })
