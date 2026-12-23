@@ -1,5 +1,5 @@
-import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
+import type jsPDF from 'jspdf'
+import type autoTable from 'jspdf-autotable'
 import { db } from '@/db'
 import { buildBoxData, type JournalBoxData, type JournalPairRow } from './journalData'
 import { buildLegendLinks, formatLegendLinks } from './journalLegend'
@@ -50,14 +50,17 @@ export async function downloadCabinetJournalPdf(
   cabinetId: string,
   usePicker = false
 ): Promise<void> {
+  const jsPDFModule = await import('jspdf')
+  const jsPDF = jsPDFModule.default
+  const autoTableModule = await import('jspdf-autotable')
+  const autoTableFn = autoTableModule.default
+
   const cabinet: any = await db.cabinets.get(cabinetId)
   if (!cabinet) throw new Error('Шкаф не найден')
-
   const racks: any[] = await db.racks.where('cabinet').equals(cabinetId).toArray()
   const rackIds = racks.map((r) => r.id)
   const boxes: any[] = rackIds.length ? await db.boxes.where('rack').anyOf(rackIds).toArray() : []
   if (!boxes.length) throw new Error('В шкафу нет боксов')
-
   boxes.sort((a, b) => {
     const ra = racks.find((r) => r.id === a.rack)
     const rb = racks.find((r) => r.id === b.rack)
@@ -68,7 +71,6 @@ export async function downloadCabinetJournalPdf(
       numeric: true,
     })
   })
-
   const pages: PageSpec[] = []
   for (const box of boxes) {
     const data = await buildBoxData(box.id)
@@ -89,18 +91,14 @@ export async function downloadCabinetJournalPdf(
     }
   }
   if (!pages.length) throw new Error('Нет данных для генерации')
-
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
   await ensureFont(doc)
-
   for (let i = 0; i < pages.length; i++) {
     if (i > 0) doc.addPage('a4', 'landscape')
-    await drawPage(doc, pages[i], i + 1, pages.length)
+    await drawPage(doc, pages[i], i + 1, pages.length, autoTableFn)
   }
-
   const fileName = `Журнал_${cabinet.name || cabinet.id}.pdf`
   const blob = doc.output('blob')
-
   if (usePicker) {
     const picker = (window as any).showSaveFilePicker
     if (typeof picker === 'function') {
@@ -119,7 +117,6 @@ export async function downloadCabinetJournalPdf(
       }
     }
   }
-
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -130,16 +127,20 @@ export async function downloadCabinetJournalPdf(
   URL.revokeObjectURL(url)
 }
 
-async function drawPage(doc: jsPDF, spec: PageSpec, pageNum: number, totalPages: number) {
+async function drawPage(
+  doc: jsPDF,
+  spec: PageSpec,
+  pageNum: number,
+  totalPages: number,
+  autoTableFn: typeof autoTable
+) {
   const { data, pagePairs, rangeStart, rangeEnd } = spec
   const usableW = PAGE_W - 2 * MARGIN
   let cursorY = MARGIN
-
   const objectName = data.object?.name || '?'
   const cabinetName = data.cabinet?.name || '?'
   const rangeStr = `${String(rangeStart).padStart(2, '0')}-${String(rangeEnd).padStart(2, '0')}`
   const headerText = `${objectName}, ${cabinetName}, Бокс № ${data.boxLabel} (${rangeStr}):`
-
   let legendText = ''
   try {
     const links = await buildLegendLinks(data.box.id)
@@ -147,7 +148,6 @@ async function drawPage(doc: jsPDF, spec: PageSpec, pageNum: number, totalPages:
   } catch (e) {
     console.error('legend error', e)
   }
-
   // === Заголовок + легенда в одной строке ===
   doc.setFont('PTSans', 'bold')
   doc.setFontSize(8)
@@ -155,13 +155,11 @@ async function drawPage(doc: jsPDF, spec: PageSpec, pageNum: number, totalPages:
   const baselineY = cursorY + 3.5
   const headerWidth = doc.getTextWidth(headerText)
   doc.text(headerText, MARGIN, baselineY)
-
   if (legendText) {
     doc.setFont('PTSans', 'normal')
     doc.setFontSize(6.5)
     const legendX = MARGIN + headerWidth + 1
     const legendMaxW = usableW - headerWidth - 1
-
     if (legendMaxW > 20) {
       const legendLines = doc.splitTextToSize(legendText, legendMaxW)
       doc.text(legendLines[0], legendX, baselineY)
@@ -179,31 +177,26 @@ async function drawPage(doc: jsPDF, spec: PageSpec, pageNum: number, totalPages:
   } else {
     cursorY = baselineY + 2
   }
-
   // === Пропорции колонок как в Excel: 22 / 4 / 13 (+ зазор 2) ===
   const UNITS = { name: 22, num: 4, addr: 13, gap: 2 }
   const BLOCK_UNITS = UNITS.name + UNITS.num + UNITS.addr + UNITS.gap // 41
   const TABLE_UNITS = UNITS.name + UNITS.num + UNITS.addr // 39
-
   const blockW = usableW / 4
   const gap = blockW * (UNITS.gap / BLOCK_UNITS)
   const tableW = blockW - gap
   const nameW = tableW * (UNITS.name / TABLE_UNITS)
   const numW = tableW * (UNITS.num / TABLE_UNITS)
   const addrW = tableW * (UNITS.addr / TABLE_UNITS)
-
   // === 4 отдельные таблицы ===
   for (let b = 0; b < 4; b++) {
     const blockPairs = pagePairs.slice(b * 25, (b + 1) * 25)
     if (!blockPairs.length) continue
-
     const body: string[][] = blockPairs.map((p) => [
       p.name,
       String(p.pairNumber).padStart(2, '0'),
       p.address,
     ])
-
-    autoTable(doc, {
+    autoTableFn(doc, {
       startY: cursorY,
       head: [['Название линии', '№', 'Адрес']],
       body,
@@ -241,7 +234,6 @@ async function drawPage(doc: jsPDF, spec: PageSpec, pageNum: number, totalPages:
       },
     })
   }
-
   // === Футер ===
   const pageHeight = doc.internal.pageSize.getHeight()
   doc.setFont('PTSans', 'normal')
