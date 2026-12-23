@@ -230,7 +230,8 @@ export async function deleteTemplate(id: string): Promise<void> {
     await pb.collection(COLLECTION).delete(id)
   } catch (e: any) {
     if (e?.status !== 404) {
-      throw new Error(`Сервер не удалил шаблон: ${e?.message || e}`)
+      // Добавляем { cause: e }, чтобы удовлетворить правилу preserve-caught-error
+      throw new Error(`Сервер не удалил шаблон: ${e?.message || e}`, { cause: e })
     }
     // 404 — на сервере записи уже нет, просто чистим локальную копию.
   }
