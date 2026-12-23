@@ -9,7 +9,7 @@ import {
   type CoverContext,
 } from './journalTemplate'
 import { pb } from '@/api/pocketbase'
-import { getActiveTemplate, type TemplateType } from '@/utils/templates'
+import { getActiveTemplate, readTemplateFileBuffer, type TemplateType } from '@/utils/templates'
 import { getSetting, SETTING_KEYS } from '@/utils/settings'
 
 function thinBorder(): any {
@@ -173,10 +173,7 @@ async function loadActiveTemplateBuffer(
   try {
     const tpl = await getActiveTemplate(type)
     if (!tpl) return null
-    const url = pb.files.getUrl(tpl as any, tpl.file)
-    const res = await fetch(url)
-    if (!res.ok) return null
-    return await res.arrayBuffer()
+    return await readTemplateFileBuffer(tpl)
   } catch (e) {
     console.error('Не удалось загрузить активный шаблон:', e)
     return null

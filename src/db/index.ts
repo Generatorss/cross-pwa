@@ -59,14 +59,16 @@ export class CrossDB extends Dexie {
   faults!: Table<Fault, string>
   changeLog!: Table<ChangeLogEntry, string>
   settings!: Table<SettingEntry, string>
-  templates!: Table<{
-  id: string
-  name: string
-  type: string
-  file: string
-  is_default: boolean
-  updated?: string
-  fileBuffer?: ArrayBuffer
+    templates!: Table<{
+    id: string
+    name: string
+    type: string
+    file: string
+    is_default: boolean
+    updated?: string
+    collectionId?: string
+    collectionName?: string
+    fileBuffer?: ArrayBuffer
   }, string>
 
   constructor(databaseName = 'CrossDB') {

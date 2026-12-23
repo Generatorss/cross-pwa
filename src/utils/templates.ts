@@ -1,5 +1,9 @@
 import { pb, pbUrlMissing } from '@/api/pocketbase'
 import { db } from '@/db'
+import { isXlsxBuffer } from './zipCheck'
+
+const COLLECTION = 'templates'
+const SYNC_TTL_MS = 30_000
 
 export type TemplateType = 'journal_page' | 'cover' | 'schedule'
 
@@ -15,16 +19,26 @@ export interface TemplateRecord {
   created?: string
 }
 
-/** Синхронизация шаблонов с сервера в локальную БД (только метаданные). */
+let lastSyncAt = 0
+
+/** pb.files.getUrl требует collectionId либо collectionName — иначе вернёт ''. */
+function withCollection<T extends { collectionId?: string; collectionName?: string }>(record: T): T {
+  if (record.collectionId || record.collectionName) return record
+  return { ...record, collectionName: COLLECTION }
+}
+
 async function syncTemplatesFromServer(): Promise<void> {
-  if (pbUrlMissing) return
   try {
-    const items = await pb.collection('templates').getFullList({ sort: '-updated' })
+    const items = await pb.collection(COLLECTION).getFullList({ sort: '-updated' })
     const now = new Date().toISOString()
     await db.transaction('rw', db.templates, async () => {
+      const previous = await db.templates.toArray()
+      const byId = new Map(previous.map((row) => [row.id, row]))
       await db.templates.clear()
       for (const item of items) {
-        const rec = item as TemplateRecord
+        const rec = item as unknown as TemplateRecord
+        const prev = byId.get(rec.id)
+        const unchanged = prev && prev.file === rec.file && prev.updated === rec.updated
         await db.templates.put({
           id: rec.id,
           name: rec.name,
@@ -32,54 +46,105 @@ async function syncTemplatesFromServer(): Promise<void> {
           file: rec.file,
           is_default: rec.is_default,
           updated: rec.updated || now,
+          collectionId: rec.collectionId,
+          collectionName: rec.collectionName || COLLECTION,
+          ...(unchanged && prev?.fileBuffer ? { fileBuffer: prev.fileBuffer } : {}),
         })
       }
     })
+    lastSyncAt = Date.now()
   } catch (e) {
-    console.warn('Не удалось синхронизировать шаблоны с сервера:', e)
+    console.warn('Шаблоны: сервер недоступен, работаем из локального кэша:', e)
   }
 }
 
-/** Скачивает файл шаблона и кэширует его в локальной БД. */
-async function cacheTemplateFile(id: string, fileName: string): Promise<ArrayBuffer | null> {
-  if (pbUrlMissing) return null
+async function refreshIfOnline(): Promise<void> {
+  if (pbUrlMissing) return
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return
+  if (Date.now() - lastSyncAt < SYNC_TTL_MS) return
+  await syncTemplatesFromServer()
+}
+
+async function fetchXlsx(url: string): Promise<ArrayBuffer | null> {
+  if (!url) return null
   try {
-    const rec = await pb.collection('templates').getOne(id)
-    const url = pb.files.getUrl(rec, fileName)
     const res = await fetch(url)
     if (!res.ok) return null
-    const buf = await res.arrayBuffer()
-    await db.templates.update(id, { fileBuffer: buf })
-    return buf
-  } catch (e) {
-    console.warn('Не удалось кэшировать файл шаблона:', e)
+    const buffer = await res.arrayBuffer()
+    if (!isXlsxBuffer(buffer)) {
+      console.warn('Шаблоны: сервер вернул не .xlsx, а другой контент:', url)
+      return null
+    }
+    return buffer
+  } catch {
     return null
   }
 }
 
-export async function listTemplates(type?: TemplateType): Promise<TemplateRecord[]> {
-  // Если локально пусто и сеть доступна — синхронизируем с сервера.
-  const localCount = await db.templates.count()
-  if (localCount === 0) await syncTemplatesFromServer()
+/**
+ * Отдаёт байты файла шаблона: сначала из кэша Dexie, затем с сервера.
+ * Кэширует только проверенный ZIP — чтобы HTML никогда не попал в ExcelJS.
+ */
+export async function readTemplateFileBuffer(
+  record: TemplateRecord
+): Promise<ArrayBuffer | null> {
+  const local = await db.templates.get(record.id)
 
+  if (local?.fileBuffer && isXlsxBuffer(local.fileBuffer)) return local.fileBuffer
+  if (local?.fileBuffer) {
+    const { fileBuffer: _invalid, ...rest } = local
+    await db.templates.put(rest)
+  }
+
+  if (pbUrlMissing) return null
+
+  const source = withCollection({ ...record, ...local, id: record.id })
+  let buffer = await fetchXlsx(pb.files.getUrl(source as any, record.file))
+
+  if (!buffer) {
+    try {
+      const token = await pb.files.getToken()
+      buffer = await fetchXlsx(pb.files.getUrl(source as any, record.file, { token }))
+    } catch {
+      /* защищённые файлы недоступны без токена — остаёмся без шаблона */
+    }
+  }
+
+  if (!buffer) return null
+
+  await db.templates.put({
+    id: record.id,
+    name: record.name,
+    type: record.type,
+    file: record.file,
+    is_default: record.is_default,
+    updated: record.updated,
+    collectionId: source.collectionId,
+    collectionName: source.collectionName || COLLECTION,
+    fileBuffer: buffer,
+  })
+  return buffer
+}
+
+export async function listTemplates(type?: TemplateType): Promise<TemplateRecord[]> {
+  await refreshIfOnline()
   let items = await db.templates.toArray()
   if (type) items = items.filter((t) => t.type === type)
   items.sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || '')))
-  return items as TemplateRecord[]
+  return items.map((row) => withCollection(row)) as TemplateRecord[]
 }
 
 export async function getActiveTemplate(
   type: TemplateType = 'journal_page'
 ): Promise<TemplateRecord | null> {
-  const localCount = await db.templates.count()
-  if (localCount === 0) await syncTemplatesFromServer()
-
+  await refreshIfOnline()
   const items = await db.templates
     .where('type')
     .equals(type)
-    .and((t) => t.is_default)
+    .and((t) => t.is_default === true)
     .toArray()
-  return (items[0] as TemplateRecord) || null
+  if (!items.length) return null
+  return withCollection(items[0]) as TemplateRecord
 }
 
 export async function uploadTemplate(
@@ -93,95 +158,85 @@ export async function uploadTemplate(
   form.append('file', file)
   form.append('is_default', 'false')
   form.append('updated', new Date().toISOString())
-  const record = await pb.collection('templates').create(form)
-  // Кэшируем метаданные локально.
-  const rec = record as TemplateRecord
+  const created = (await pb.collection(COLLECTION).create(form)) as unknown as TemplateRecord
+
+  const buffer = await file.arrayBuffer()
   await db.templates.put({
-    id: rec.id,
-    name: rec.name,
-    type: rec.type,
-    file: rec.file,
-    is_default: rec.is_default,
-    updated: rec.updated || new Date().toISOString(),
+    id: created.id,
+    name: created.name,
+    type: created.type,
+    file: created.file,
+    is_default: created.is_default,
+    updated: created.updated || new Date().toISOString(),
+    collectionId: created.collectionId,
+    collectionName: created.collectionName || COLLECTION,
+    ...(isXlsxBuffer(buffer) ? { fileBuffer: buffer } : {}),
   })
-  // Кэшируем файл.
-  await cacheTemplateFile(rec.id, rec.file)
-  return rec
+  lastSyncAt = Date.now()
+  return created
 }
 
 export async function setActiveTemplate(id: string, type: TemplateType): Promise<void> {
-  // Сбрасываем активность у всех того же типа, затем ставим на этот.
-  const list = await db.templates.where('type').equals(type).toArray()
-  for (const t of list) {
-    if (t.is_default) await db.templates.update(t.id, { is_default: false })
-  }
-  await db.templates.update(id, { is_default: true, updated: new Date().toISOString() })
-
-  // Обновляем на сервере.
-  if (!pbUrlMissing) {
-    try {
-      const serverList = await pb
-        .collection('templates')
-        .getFullList({ filter: `type = "${type}"` })
-      for (const t of serverList) {
-        if ((t as TemplateRecord).is_default) {
-          await pb.collection('templates').update(t.id, { is_default: false })
-        }
-      }
-      await pb
-        .collection('templates')
-        .update(id, { is_default: true, updated: new Date().toISOString() })
-    } catch (e) {
-      console.warn('Не удалось обновить шаблон на сервере:', e)
+  const now = new Date().toISOString()
+  // Локально — сразу, чтобы выбор работал офлайн.
+  await db.transaction('rw', db.templates, async () => {
+    const sameType = await db.templates.where('type').equals(type).toArray()
+    for (const row of sameType) {
+      if (row.is_default) await db.templates.update(row.id, { is_default: false })
     }
+    await db.templates.update(id, { is_default: true, updated: now })
+  })
+
+  if (pbUrlMissing) return
+  try {
+    const serverList = await pb
+      .collection(COLLECTION)
+      .getFullList({ filter: `type = "${type}"` })
+    for (const item of serverList) {
+      if ((item as unknown as TemplateRecord).is_default) {
+        await pb.collection(COLLECTION).update(item.id, { is_default: false })
+      }
+    }
+    await pb.collection(COLLECTION).update(id, { is_default: true, updated: now })
+    lastSyncAt = Date.now()
+  } catch (e) {
+    console.warn('Шаблоны: выбор сохранён локально, сервер недоступен:', e)
   }
 }
 
 export async function deleteTemplate(id: string): Promise<void> {
   await db.templates.delete(id)
-  if (!pbUrlMissing) {
-    try {
-      await pb.collection('templates').delete(id)
-    } catch (e) {
-      console.warn('Не удалось удалить шаблон на сервере:', e)
-    }
+  if (pbUrlMissing) return
+  try {
+    await pb.collection(COLLECTION).delete(id)
+    lastSyncAt = Date.now()
+  } catch (e) {
+    console.warn('Шаблоны: удалено локально, сервер недоступен:', e)
   }
 }
 
-export async function downloadTemplateFile(record: TemplateRecord): Promise<void> {
-  // Сначала пробуем локальный кэш.
-  const local = await db.templates.get(record.id)
-  if (local?.fileBuffer) {
-    const blob = new Blob([local.fileBuffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    })
-    const a = document.createElement('a')
-    const objUrl = URL.createObjectURL(blob)
-    a.href = objUrl
-    a.download = record.file || `template_${record.id}.xlsx`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(objUrl)
-    return
-  }
-
-  // Если кэша нет — скачиваем с сервера.
-  const url = pb.files.getUrl(record as any, record.file)
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Не удалось скачать файл (${res.status})`)
-  const blob = await res.blob()
+function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
-  const objUrl = URL.createObjectURL(blob)
-  a.href = objUrl
-  a.download = record.file || `template_${record.id}.xlsx`
+  a.href = url
+  a.download = fileName
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
-  URL.revokeObjectURL(objUrl)
+  URL.revokeObjectURL(url)
 }
 
-/** Генерирует пример шаблона .xlsx с тегами (4 строки-образца по 25). */
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+export async function downloadTemplateFile(record: TemplateRecord): Promise<void> {
+  const buffer = await readTemplateFileBuffer(record)
+  if (!buffer) {
+    throw new Error('Файл шаблона недоступен: нет локальной копии и сервер не отдал .xlsx')
+  }
+  saveBlob(new Blob([buffer], { type: XLSX_MIME }), record.file || `template_${record.id}.xlsx`)
+}
+
+/** Генерирует пример шаблона .xlsx с тегами (4 блока в одной строке-образце). */
 export async function downloadSampleTemplate(): Promise<void> {
   const ExcelJS = (await import('exceljs')).default
   const wb = new ExcelJS.Workbook()
@@ -196,16 +251,20 @@ export async function downloadSampleTemplate(): Promise<void> {
     margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4, header: 0.2, footer: 0.2 },
   }
   const widths: Record<string, number> = {
-    A: 22, B: 4, C: 13, D: 2, E: 22, F: 4, G: 13, H: 2,
-    I: 22, J: 4, K: 13, L: 2, M: 22, N: 4, O: 13,
+    A: 22, B: 4, C: 13, D: 2,
+    E: 22, F: 4, G: 13, H: 2,
+    I: 22, J: 4, K: 13, L: 2,
+    M: 22, N: 4, O: 13,
   }
   for (const [c, w] of Object.entries(widths)) ws.getColumn(c).width = w
+
   ws.mergeCells(1, 1, 1, 15)
   const hdr = ws.getRow(1).getCell(1)
   hdr.value = '<ЗаголовокБокса> <Легенда>'
   hdr.font = { size: 10 }
   hdr.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true }
   ws.getRow(1).height = 40
+
   const blockStartCols = [1, 5, 9, 13]
   const titles = ['Название линии', '№', 'Адрес']
   for (let b = 0; b < 4; b++) {
@@ -218,6 +277,7 @@ export async function downloadSampleTemplate(): Promise<void> {
     }
   }
   ws.getRow(2).height = 20
+
   const tags = ['<НазваниеЛинии>', '<№>', '<Адрес>']
   for (let b = 0; b < 4; b++) {
     const sc = blockStartCols[b]
@@ -229,18 +289,9 @@ export async function downloadSampleTemplate(): Promise<void> {
     }
   }
   ws.getRow(3).height = 20
+
   const buf = await wb.xlsx.writeBuffer()
-  const blob = new Blob([buf], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'sample_template.xlsx'
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
+  saveBlob(new Blob([buf], { type: XLSX_MIME }), 'sample_template.xlsx')
 }
 
 /** Генерирует пример шаблона обложки .xlsx с тегами. */
@@ -294,16 +345,7 @@ export async function downloadSampleCover(): Promise<void> {
   user.value = 'Пользователь: <Пользователь>'
   user.font = { size: 12 }
   user.alignment = { horizontal: 'center' }
+
   const buf = await wb.xlsx.writeBuffer()
-  const blob = new Blob([buf], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'sample_cover.xlsx'
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
+  saveBlob(new Blob([buf], { type: XLSX_MIME }), 'sample_cover.xlsx')
 }
