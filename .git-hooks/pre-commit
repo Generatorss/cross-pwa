@@ -1,0 +1,37 @@
+#!/bin/sh
+# Защита от изменения ключевых файлов ИИ-агентом.
+# Обход для человека: ALLOW_PROTECTED=1 git commit ...
+
+if [ "$ALLOW_PROTECTED" = "1" ]; then
+  exit 0
+fi
+
+PROTECTED='^(AGENTS\.md|docs/PROJECT-RULES\.md|docs/AGENT-TASKS\.md|docs/TZ-Std-v1\.1\.md|docs/TZ-Spec\.md|docs/archive/|\.github/|\.git-hooks/|pb_migrations/|src/db/index\.ts|package\.json|package-lock\.json|eslint\.config\.js|tsconfig|vite\.config\.ts)'
+
+CHANGED=$(git diff --cached --name-only --diff-filter=ACMRD)
+BLOCKED=$(printf '%s\n' "$CHANGED" | grep -E "$PROTECTED" || true)
+
+if [ -n "$BLOCKED" ]; then
+  echo ""
+  echo "ОТКЛОНЕНО: затронуты защищённые пути:"
+  printf '%s\n' "$BLOCKED" | sed 's/^/  - /'
+  echo ""
+  echo "Агент не имеет права их менять. См. AGENTS.md."
+  echo "Человек может обойти: ALLOW_PROTECTED=1 git commit ..."
+  echo ""
+  exit 1
+fi
+
+# Существующие src-файлы агенту тоже менять нельзя: разрешены только новые.
+MODIFIED_SRC=$(git diff --cached --name-only --diff-filter=MD | grep -E '^src/' || true)
+if [ -n "$MODIFIED_SRC" ]; then
+  echo ""
+  echo "ОТКЛОНЕНО: изменены существующие файлы src/:"
+  printf '%s\n' "$MODIFIED_SRC" | sed 's/^/  - /'
+  echo ""
+  echo "Разрешено только ДОБАВЛЯТЬ новые *.test.ts. См. AGENTS.md."
+  echo ""
+  exit 1
+fi
+
+exit 0

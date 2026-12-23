@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(AGENTS.md)",
+      "Write(AGENTS.md)",
+      "Edit(docs/PROJECT-RULES.md)",
+      "Write(docs/PROJECT-RULES.md)",
+      "Edit(docs/AGENT-TASKS.md)",
+      "Write(docs/AGENT-TASKS.md)",
+      "Edit(docs/TZ-Std-v1.1.md)",
+      "Edit(docs/TZ-Spec.md)",
+      "Edit(docs/archive/**)",
+      "Edit(.github/**)",
+      "Write(.github/**)",
+      "Edit(.git-hooks/**)",
+      "Write(.git-hooks/**)",
+      "Edit(pb_migrations/**)",
+      "Write(pb_migrations/**)",
+      "Edit(src/db/index.ts)",
+      "Edit(package.json)",
+      "Edit(package-lock.json)",
+      "Edit(eslint.config.js)",
+      "Edit(tsconfig*.json)",
+      "Edit(vite.config.ts)",
+      "Bash(npm install:*)",
+      "Bash(npm update:*)",
+      "Bash(npm audit fix:*)",
+      "Bash(git push --force:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git rebase:*)",
+      "Bash(git commit --no-verify:*)"
+    ]
+  }
+}
