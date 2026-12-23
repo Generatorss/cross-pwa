@@ -124,7 +124,7 @@ describe('апгрейд локальной БД: данные не теряют
     const db = new CrossDB(nextName())
     await db.open()
     expect(await db.cores.count()).toBe(0)
-    expect(db.verno).toBe(11)
+    expect(db.verno).toBe(12)
     db.close()
   })
 })

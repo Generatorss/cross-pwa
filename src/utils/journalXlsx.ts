@@ -183,10 +183,18 @@ async function loadActiveTemplateBuffer(
   try {
     const tpl = await getActiveTemplate(type)
     if (!tpl) return null
+
+    // 1) Пробуем локальный кэш в Dexie.
+    const local = await db.templates.get(tpl.id)
+    if (local?.fileBuffer) return local.fileBuffer
+
+    // 2) Если кэша нет — скачиваем с сервера и кэшируем.
     const url = pb.files.getUrl(tpl as any, tpl.file)
     const res = await fetch(url)
     if (!res.ok) return null
-    return await res.arrayBuffer()
+    const buf = await res.arrayBuffer()
+    await db.templates.update(tpl.id, { fileBuffer: buf })
+    return buf
   } catch (e) {
     console.error('Не удалось загрузить активный шаблон:', e)
     return null

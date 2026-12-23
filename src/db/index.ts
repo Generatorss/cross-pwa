@@ -59,6 +59,15 @@ export class CrossDB extends Dexie {
   faults!: Table<Fault, string>
   changeLog!: Table<ChangeLogEntry, string>
   settings!: Table<SettingEntry, string>
+  templates!: Table<{
+  id: string
+  name: string
+  type: string
+  file: string
+  is_default: boolean
+  updated?: string
+  fileBuffer?: ArrayBuffer
+  }, string>
 
   constructor(databaseName = 'CrossDB') {
     super(databaseName)
@@ -141,10 +150,15 @@ export class CrossDB extends Dexie {
     })
 
     // v11 — кабельные линии: привязка концов к шкафам (from_cabinet, to_cabinet).
-    this.version(11)
-      .stores({
+    this.version(11).stores({
         cables: 'id, name, from_object, to_object, from_cabinet, to_cabinet, updated',
-      })
+    })
+	
+	// v12 — шаблоны Excel для журнала: метаданные + кэш файлов для офлайн.
+	this.version(12).stores({
+		templates: 'id, name, type, is_default, updated',
+	})
+	
       .upgrade(async (tx) => {
         // Автозаполнение: если в объекте ровно один шкаф — подставляем его.
         try {
