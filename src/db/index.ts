@@ -16,6 +16,7 @@ import type {
   ChangeLogEntry,
   ChangeLogOp,
 } from './types'
+import { dedupeCores, type CoreLike } from './migrations/dedupeCores'
 
 // Экспортируем типы, чтобы другие файлы могли импортировать их из '@/db'
 export type { ChangeLogEntry, ChangeLogOp }
@@ -61,6 +62,7 @@ export class CrossDB extends Dexie {
 
   constructor(databaseName = 'CrossDB') {
     super(databaseName)
+
     this.version(4).stores({
       objects: 'id, name, updated',
       cabinets: 'id, object, name, updated',
@@ -78,9 +80,11 @@ export class CrossDB extends Dexie {
       outbox: '++id, collection, recordId, status, clientUpdatedAt',
       meta: 'key',
     })
+
     this.version(5).stores({
       faults: 'id, pair, wire, status, fault_type, updated',
     })
+
     this.version(6)
       .stores({
         outbox:
@@ -99,27 +103,38 @@ export class CrossDB extends Dexie {
             if (item.status === 'processing') item.status = 'pending'
           })
       })
+
     this.version(7).stores({
       changeLog: 'id, entity, entity_id, user_id, created, [entity+entity_id]',
     })
+
+    // v8 — новая схема кросс-коннектов.
+    // РАНЬШЕ здесь стирались cross_connections и их очередь outbox: это уничтожало
+    // несинхронизированные офлайн-правки безвозвратно. Теперь данные сохраняются.
     this.version(8)
       .stores({
         cross_connections:
           'id, from_pair, wire, to_pair, to_equipment, to_cable, line_name, fault, updated, [from_pair+wire]',
       })
       .upgrade(async (tx) => {
-        await tx.table('cross_connections').clear()
-        await tx.table('outbox').where('collection').equals('cross_connections').delete()
+        await dedupeCoresBeforeUniqueIndex(tx)
       })
-    this.version(9)
-      .stores({
-        cores: 'id, cable, core_number, from_pair, to_pair, updated, &[cable+core_number]',
-      })
+
+    // v8.5 — страховка для устройств, уже стоящих на v8: их v8-upgrader не запускается,
+    // а v9 создаёт уникальный индекс. Без этого шага они получали ConstraintError.
+    this.version(8.5)
+      .stores({})
       .upgrade(async (tx) => {
-        await tx.table('cores').clear()
-        await tx.table('outbox').where('collection').equals('cores').delete()
+        await dedupeCoresBeforeUniqueIndex(tx)
       })
-    // v10 — настройки (key-value), синхронизируется через общий outbox.
+
+    // v9 — уникальный индекс &[cable+core_number].
+    // РАНЬШЕ здесь стирались ВСЕ жилы и их очередь outbox. Теперь только схема:
+    // дубликаты убраны на шагах v8 / v8.5, остальное сохраняется.
+    this.version(9).stores({
+      cores: 'id, cable, core_number, from_pair, to_pair, updated, &[cable+core_number]',
+    })
+
     // v10 — настройки (key-value), синхронизируется через общий outbox.
     this.version(10).stores({
       settings: 'id, &key, updated',
@@ -153,6 +168,29 @@ export class CrossDB extends Dexie {
           console.error('v11 migration:', e)
         }
       })
+  }
+}
+
+/**
+ * Убирает дубликаты (cable, core_number) перед созданием уникального индекса.
+ * Удалённые записи сохраняет в meta и чистит их очередь outbox — остальные не трогает.
+ */
+async function dedupeCoresBeforeUniqueIndex(tx: any): Promise<void> {
+  const coresTable = tx.table('cores')
+  const all = (await coresTable.toArray()) as CoreLike[]
+  const { duplicates } = dedupeCores(all)
+  if (!duplicates.length) return
+
+  await tx.table('meta').put({ key: 'backup_cores_before_v9', value: duplicates })
+  await coresTable.bulkDelete(duplicates.map((c) => c.id))
+
+  const outbox = tx.table('outbox')
+  for (const dup of duplicates) {
+    await outbox
+      .where('recordId')
+      .equals(dup.id)
+      .and((item: any) => item.collection === 'cores')
+      .delete()
   }
 }
 
