@@ -1,6 +1,8 @@
 export function firstFilled(...values: any[]): any {
   for (const v of values) {
-    if (v !== null && v !== undefined && String(v).trim() !== '') return v
+    if (v === null || v === undefined) continue
+    const normalized = typeof v === 'string' ? v.trim() : v
+    if (String(normalized).trim() !== '') return normalized
   }
   return null
 }
@@ -18,6 +20,6 @@ export function boxShortLabel(rack: any, box: any): string {
 
   const rackRaw = String(firstFilled(rack?.number, rack?.position, rack?.name) ?? '').trim()
   const rackNum = rackRaw.match(/\d+/)?.[0]
-  const boxNum = boxRaw.match(/\d+/)?.[0] || boxRaw
+  const boxNum = boxRaw
   return rackNum ? `${rackNum}.${boxNum}` : boxNum
 }

@@ -29,8 +29,8 @@ describe('firstFilled: дополнительные граничные случ�
     expect(firstFilled(' \n\t\r ', '\u00a0')).toBeNull()
   })
 
-  it('окружающие пробелы возвращаются как есть — значение не обрезается', () => {
-    expect(firstFilled('  a  ')).toBe('  a  ')
+  it('окружающие пробелы обрезаются — возвращается trimmed-строка', () => {
+    expect(firstFilled('  a  ')).toBe('a')
   })
 
   it('строка "0" — непустое значение', () => {
@@ -84,8 +84,8 @@ describe('boxShortLabel: дополнительные граничные слу�
     expect(boxShortLabel({ number: 'R12-A3' }, { number: '3' })).toBe('12.3')
   })
 
-  it('из короткого номера бокса берётся только первая группа цифр', () => {
-    expect(boxShortLabel({ number: 1 }, { number: 'A3' })).toBe('1.3')
+  it('буква в коротком номере бокса сохраняется', () => {
+    expect(boxShortLabel({ number: 1 }, { number: 'A3' })).toBe('1.A3')
   })
 
   it('номер бокса из одних пробелов — fallback на box.name', () => {

@@ -787,3 +787,84 @@ switchUserDatabase(pb.authStore.model?.id || null).catch(...)
 Коммит не создан. `src/api/pocketbase.test.ts` и этот лог оставлены в индексе —
 человеку нужен `ALLOW_PROTECTED=1 git commit ...`. Агент
 `--no-verify`/`ALLOW_PROTECTED=1` не использовал.
+
+---
+
+## Batch 4, Трек 2 — исправление багов `src/utils/labels.ts`
+
+Постановка: по прямому разрешению пользователя изменяю существующий исходник
+`src/utils/labels.ts` (пользователь использует `ALLOW_PROTECTED=1` для коммита
+исправлений). Прочитано: `src/utils/labels.ts` (23 строки), `src/utils/labels.test.ts`
+(93 строки, 18 тестов), `src/utils/labels.extra.test.ts` (102 строки, 23 теста).
+
+### Исправления в `src/utils/labels.ts`
+
+1. **`firstFilled` теперь возвращает trimmed-строку.**
+   Было: проверка `String(v).trim() !== ''`, но `return v` — исходная строка с
+   пробелами. Стало:
+   ```ts
+   for (const v of values) {
+     if (v === null || v === undefined) continue
+     const normalized = typeof v === 'string' ? v.trim() : v
+     if (String(normalized).trim() !== '') return normalized
+   }
+   return null
+   ```
+   Нестроковые значения (`0`, `42`, `false`, `NaN`, объект) возвращаются как раньше —
+   исходным значением и типом; это важно, потому что старые тесты проверяют
+   `firstFilled('', 42) === 42`.
+2. **`boxShortLabel` больше не теряет буквы в коротком номере бокса.**
+   Было: `const boxNum = boxRaw.match(/\d+/)?.[0] || boxRaw` (из `'A3'` получалось
+   `'3'`). Стало: `const boxNum = boxRaw` — номер бокса сохраняется целиком.
+   `'A3'` + стойка `1` теперь даёт **`'1.A3'`**; числовые номера (`'0'`, `'10'`)
+   и полные номера с точкой (`'1.0'`, `'A3.2'`) ведут себя как прежде.
+   Извлечение числа из `rack.number/position/name` не менялось.
+
+### Тесты
+
+- **`src/utils/labels.extra.test.ts`** — обновлены два устаревших ожидания:
+  - `firstFilled('  a  ')` теперь `'a'` (было `'  a  '`);
+  - `boxShortLabel({ number: 1 }, { number: 'A3' })` теперь `'1.A3'` (было `'1.3'`).
+- **`src/utils/labels.fixes.test.ts`** — новый файл, **17 тестов**:
+  - `firstFilled`: trim пробелов/табов/переводов строк; list; NBSP; числовые строки
+    остаются строками (`' 42 '` → `'42'`); строки из пробелов → `null`;
+    внутренние пробелы сохраняются; нестроковые значения (`42`, `0`, `false`, объект)
+    возвращаются как есть;
+  - `boxShortLabel`: `'A3'` + стойка 1 → `'1.A3'`; `'B12'` + строковая стойка 2 →
+    `'2.B12'`; без стойки → `'A3'`; префикс из `position`/`name` стойки сохраняет
+    буквы и дефис (`'C-7'`); trim вокруг короткого номера; fallback на `name`;
+    числовые короткие номера и полные номера с точкой не изменились.
+- `src/utils/labels.test.ts` (18 тестов) не изменялся — все его тесты по-прежнему
+  проходят (это и проверяет сохранение нестроковых типов в `firstFilled`).
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run labels{,.extra,.fixes}.test.ts` | **58 passed** (18 + 23 + 17) |
+| `npm run test` | **331 passed (18 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 275 warnings, exit 0 — зелёный |
+
+`eslint` по `labels.fixes.test.ts` — 0 ошибок, 0 предупреждений.
+
+### Статус коммита: ЗАБЛОКИРОВАН pre-commit-хуком → СТОП
+
+Попытка штатного коммита
+`fix(labels): обрезать строки в firstFilled и сохранять буквы в номере бокса` отклонена:
+
+```
+ОТКЛОНЕНО: агенту разрешены только новые *.test.ts и docs/AGENT-LOG.md
+Запрещённые пути:
+  - src/utils/labels.ts
+Правка существующих тестов (разрешено только добавление):
+  - src/utils/labels.extra.test.ts
+```
+
+Коммит не создан. `src/utils/labels.ts`, `src/utils/labels.extra.test.ts` и новый
+`src/utils/labels.fixes.test.ts` оставлены в индексе. Нужен
+`ALLOW_PROTECTED=1 git commit ...` от человека; агент `--no-verify`/`ALLOW_PROTECTED=1`
+не использовал.
+
+**По правилу 4 остановился: Трек 3 (Type Safety) и Трек 1 (Batch 4 — новые тесты
+composables) в этой сессии не начинались.** Продолжать их после коммита человека.
