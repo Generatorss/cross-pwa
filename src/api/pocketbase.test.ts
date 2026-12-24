@@ -137,12 +137,12 @@ describe('pocketbase: инициализация клиента', () => {
     expect(cookieBefore).toContain('pb_auth=seed-cookie')
     await loadModule({ env: 'https://pb.example.test' })
     expect(latestInstance().authStore.loadFromCookie).toHaveBeenCalledWith(cookieBefore)
-    expect(latestInstance().authStore.loadFromCookie).toHaveBeenCalledTimes(2)
+    expect(latestInstance().authStore.loadFromCookie).toHaveBeenCalledTimes(1)
   })
 
   it('при импорте вызывает switchUserDatabase(null), если модели нет', async () => {
     await loadModule({ env: 'https://pb.example.test', initialModel: null })
-    expect(h.switchUserDatabase).toHaveBeenCalledTimes(2)
+    expect(h.switchUserDatabase).toHaveBeenCalledTimes(1)
     expect(h.switchUserDatabase).toHaveBeenCalledWith(null)
   })
 
@@ -151,13 +151,13 @@ describe('pocketbase: инициализация клиента', () => {
       env: 'https://pb.example.test',
       initialModel: { id: 'user-1', email: 'user@example.test' },
     })
-    expect(h.switchUserDatabase).toHaveBeenCalledTimes(2)
+    expect(h.switchUserDatabase).toHaveBeenCalledTimes(1)
     expect(h.switchUserDatabase).toHaveBeenCalledWith('user-1')
   })
 
   it('пустой id модели трактуется как отсутствие пользователя (null)', async () => {
     await loadModule({ env: 'https://pb.example.test', initialModel: { id: '' } })
-    expect(h.switchUserDatabase).toHaveBeenCalledTimes(2)
+    expect(h.switchUserDatabase).toHaveBeenCalledTimes(1)
     expect(h.switchUserDatabase).toHaveBeenCalledWith(null)
   })
 })
@@ -209,7 +209,7 @@ describe('pocketbase: подписка authStore.onChange', () => {
     emitChange()
     instance.authStore.model = null
     emitChange()
-    expect(h.switchUserDatabase.mock.calls).toEqual([[null], [null], ['u1'], ['u2'], [null]])
+    expect(h.switchUserDatabase.mock.calls).toEqual([[null], ['u1'], ['u2'], [null]])
   })
 
   it('результат exportToCookie записывается в document.cookie', async () => {
@@ -238,7 +238,7 @@ describe('pocketbase: обработка ошибок switchUserDatabase', () =>
         expect.objectContaining({ message: 'база не переключилась' })
       )
     })
-    expect(console.error).toHaveBeenCalledTimes(2)
+    expect(console.error).toHaveBeenCalledTimes(1)
   })
 
   it('ошибка в onChange логируется и не мешает записи cookie', async () => {
