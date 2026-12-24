@@ -568,3 +568,82 @@ grantWrite(C:\Projects\cross-pwa)
 5. **`rack.number = 0` работает как префикс `'0'`** (строка `'0'` truthy), а вот
    `rack = null`/`undefined` просто пропускается. Поведение с нулём стоит
    подтвердить на реальных данных.
+
+---
+
+## D4 — pocketbase.test.ts (Batch 3)
+
+- **Прочитано:** `src/api/pocketbase.ts` (21 строка целиком), `docs/AGENT-TASKS-BATCH-3.md`.
+- **Тестов:** 15 (новый файл `src/api/pocketbase.test.ts`, 228 строк)
+- **Коммит:** `5d020cf` — `test(pocketbase): покрыть инициализацию клиента и подписку authStore`
+- **Ветка:** `agent/tests-batch-2-v2`
+- **Статус:** закрыта (D4 сделана полностью, останавливаться на D3 не пришлось)
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (15 тестов)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Инициализация клиента | 9 | адрес из `VITE_PB_URL` и `pbUrlMissing = false`; trim пробелов вокруг URL; пустой env → `pbUrlMissing = true` и `http://localhost:8090`; env из пробелов → как отсутствующий; `autoCancellation(false)`; `loadFromCookie(document.cookie)`; при импорте `switchUserDatabase(null)` без модели; `switchUserDatabase('user-1')` с моделью; пустой `id` → `null` |
+| Подписка `authStore.onChange` | 5 | один обработчик при импорте; новый id → `switchUserDatabase(id)` + `exportToCookie({httpOnly:false, secure:false, sameSite:'strict'})` + запись cookie; логаут → `null`; несколько изменений подряд → актуальные `u1`, `u2`, `null`; результат `exportToCookie` записывается в `document.cookie` |
+| Ошибка конструктора | 1 | throw из `new PocketBase(...)` не перехватывается — динамический импорт отклоняется с той же ошибкой, экземпляр не создан |
+
+### Моки
+
+- `vi.mock('pocketbase')` — свой класс `MockPocketBase`: запоминает `baseURL`,
+  создаёт контролируемые `autoCancellation`, `authStore.loadFromCookie`,
+  `authStore.exportToCookie`, `authStore.onChange`; умеет бросать в конструкторе.
+- `vi.mock('@/db')` — `switchUserDatabase` как `vi.fn()`.
+- `vi.stubEnv('VITE_PB_URL', …)` + `vi.resetModules()` + динамический
+  `import('./pocketbase')` для каждого сценария (`configuredUrl` и `pb` читаются
+  при импорте); после теста `vi.unstubAllEnvs()`.
+- `document.cookie` чистится в `beforeEach` (jsdom); проверяется реальная запись
+  cookie после callback.
+- Мок `authStore` выставлен так, чтобы `model` можно было менять и вызывать
+  сохранённый колбэк `onChange`.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **311 passed (17 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 275 warnings, exit 0 — зелёный |
+
+`eslint` по `pocketbase.test.ts` — 0 ошибок, 0 предупреждений.
+
+### Наблюдения (исходник не менялся)
+
+1. **Явной обработки ошибок подключения в `pocketbase.ts` нет.** `new PocketBase(...)`,
+   `loadFromCookie` и `switchUserDatabase` не обёрнуты в `try/catch`; ошибка
+   конструктора пробрасывается при импорте модуля (закреплено тестом). Требование
+   «если есть» — не применимо: кода обработки нет.
+2. **`void switchUserDatabase(...)` не отслеживает rejection.** И при импорте, и в
+   `onChange` промис отбрасывается без `.catch`: если переключение базы упадёт,
+   получим unhandled rejection. Аналогично возможна гонка: переключение БД не
+   дождались до первого обращения к данным.
+3. **`configuredUrl` и `pbUrlMissing` вычисляются один раз при импорте.** Смена
+   `VITE_PB_URL` без перезагрузки модуля не подействует (так и в тестах — нужен
+   `vi.resetModules()`). Это нормально для Vite-сборки, но стоит помнить.
+4. **`secure` в cookie зависит от `location.protocol` на момент callback.** В jsdom
+   тест проверяет `secure: false` (http); ветка `https:` не проверялась — в jsdom
+   сложно безопасно подменить `location`.
+5. **`httpOnly: false` в `exportToCookie` — явное решение исходника** (cookie читает
+   JS-клиент). Проверено в аргументах мока `exportToCookie`.
+
+---
+
+## Batch 3 — итог
+
+| Задача | Файл | Тестов | Коммит теста |
+|---|---|---|---|
+| D1 | `src/utils/templates.test.ts` | 58 | `4cdfea5` |
+| D2 | `src/composables/useAuth.test.ts` | 20 | `8c3b9a9` |
+| D3 | `src/utils/labels.extra.test.ts` | 23 | `cc65390` |
+| D4 | `src/api/pocketbase.test.ts` | 15 | `5d020cf` |
+
+Всего добавлено **116** новых тестов. Итог по проекту: **311 passed (17 файлов)**,
+`typecheck` — 0 ошибок, `lint` — 0 errors (275 warnings, все вне новых файлов).
+Ветка `agent/tests-batch-2-v2`. Push не выполнялся, CI не проверен.
+`docs/AGENT-TASKS-BATCH-3.md` был проиндексирован до начала работы и в коммиты
+агента не включался (оставался вне моего индекса).
