@@ -387,3 +387,78 @@ grantWrite(C:\Projects\cross-pwa)
    неотличимы от настоящих меток**: короткий id даёт `?ab` без разделителя — как и
    в ранее отмеченном `resolvePairLabel` для ненайденной пары.
 4. **Номер пары 100 и более** не ломает паддинг — проверено (это факт, не баг).
+
+---
+
+## D1 — templates.test.ts (Batch 3)
+
+- **Прочитано:** `src/utils/templates.ts` (375 строк целиком), `src/utils/zipCheck.ts`
+  (16 строк), `src/api/pocketbase.ts` (21 строка), `docs/AGENT-TASKS-BATCH-3.md`.
+- **Тестов:** 58 (новый файл `src/utils/templates.test.ts`, 796 строк)
+- **Коммит:** `4cdfea5` — `test(templates): покрыть списки, загрузку и скачивание шаблонов`
+- **Ветка:** `agent/tests-batch-2-v2` (новую ветку для Batch 3 не переключали — в задании не указана)
+- **Статус:** закрыта
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (58 тестов)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| `listTemplates`: сортировка и фильтрация | 7 | пустой список; сортировка по `updated` (новые первыми); записи без даты в конце; фильтр `journal_page`, `cover`, пустой `schedule`; без `type` — все типы |
+| `listTemplates`: withCollection | 2 | добавляет `collectionName = templates`; не перезаписывает готовые `collectionName`/`collectionId` |
+| `listTemplates`: синхронизация | 7 | online-загрузка с сервера (`{ sort: '-updated' }`); ошибка сервера → локальный кеш + warning; `navigator.onLine = false`; TTL 30 000 мс (29 999 — кеш, 30 000 — обновление); сохранение `fileBuffer` при неизменных `file`+`updated`; сброс `fileBuffer` при смене файла; `updated` по умолчанию для записи без даты |
+| `getActiveTemplate` | 6 | активный `journal_page` по умолчанию; `null`, если активного нет; учёт переданного типа; активный другого типа не подставляется; `collectionName` добавляется; синхронизация при устаревшем кеше |
+| `uploadTemplate` | 7 | успешная загрузка (FormData: name/type/file/is_default/updated, возврат created, кеш с `fileBuffer`); `updated` по умолчанию; сохранение коллекции от сервера; невалидный файл → запись без `fileBuffer`; дубликат имени — create дважды; ошибка create; ошибка `file.arrayBuffer()` |
+| `setActiveTemplate` | 5 | локальная активация и деактивация старого того же типа; активация при отсутствии активного; несуществующий id; серверные обновления (снять `is_default` со старых, поставить новому); ошибка сервера проглатывается после локального выбора |
+| `deleteTemplate` | 5 | без `pbUrlMissing` — ошибка и база не тронута; успешное удаление сервер+локально; 404 → локальное удаление; не-404 → ошибка и локальная запись остаётся; активный шаблон удаляется без предупреждения |
+| `readTemplateFileBuffer` | 8 | локальный кеш приоритетнее сервера; невалидный `fileBuffer` вычищается; без сервера → `null`; скачивание .xlsx и кеширование; HTML отклоняется (warning); fallback на `getToken`; сетевая ошибка → `null`; пустой URL не вызывает fetch |
+| `downloadTemplateFile` | 5 | успешное скачивание (Blob MIME, имя файла, ссылка, revoke); fallback имени `template_<id>.xlsx`; нет файла → ошибка; 404 → ошибка; сетевая ошибка → ошибка |
+| `refreshTemplates` | 4 | `pbUrlMissing` → ошибка; `navigator.onLine === false` → ошибка; успешное обновление; ошибка сервера пробрасывается (warn) |
+| `downloadSampleTemplate` / `downloadSampleCover` | 2 | реальная генерация ExcelJS: Blob MIME, имя `sample_template.xlsx` / `sample_cover.xlsx`, валидная ZIP-сигнатура |
+
+Итого: **58** тестов, все зелёные.
+
+### Моки
+
+- `vi.mock('@/db')` — in-memory таблица `templates` с `toArray/get/put/clear/delete/update`
+  и цепочкой `where('type').equals(...).and(...).toArray()`, `transaction` вызывает callback.
+- `vi.mock('@/api/pocketbase')` — `pb.collection('templates').getFullList/create/update/delete`,
+  `pb.files.getUrl/getToken`, живой `pbUrlMissing` через геттер (`flags`).
+- `fetch` — `vi.stubGlobal`, ответы с `ok` и `arrayBuffer`.
+- `URL.createObjectURL` / `revokeObjectURL` и `HTMLAnchorElement.prototype.click` — заглушки
+  для проверки скачивания; `console.warn` — spy.
+- Время — `vi.useFakeTimers({ toFake: ['Date'] })` + возрастающий `clock` на тест.
+- `exceljs` не мокается: `downloadSampleTemplate`/`downloadSampleCover` проверяются на реальном ExcelJS.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **253 passed (14 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 275 warnings, exit 0 — зелёный |
+
+`eslint` по `templates.test.ts` — 0 ошибок, 0 предупреждений.
+
+### Расхождения с постановкой и наблюдения (исходник не менялся)
+
+1. **Дубликат имени в `uploadTemplate` не проверяется.** В исходнике нет проверки
+   уникальности имени: тест фиксирует, что `create` вызывается дважды и обе записи
+   попадают в кеш. Возможен дубль на сервере — зависит от ограничений PocketBase.
+2. **`deleteTemplate` не предупреждает об удалении активного шаблона.** В постановке
+   ожидалось «с предупреждением», но в `templates.ts` нет ни проверки `is_default`,
+   ни `console.warn`/подтверждения. Тест фиксирует фактическое поведение: активный
+   удаляется как обычный, warning не вызывается. Если нужен автоматический выбор
+   нового активного — это отсутствующая логика, а не только предупреждение.
+3. **`setActiveTemplate` с несуществующим id деактивирует текущий активный.** Цикл
+   снимает `is_default` со всех записей типа до `update(id, …)`; последний для
+   несуществующего id ничего не меняет. В итоге активного шаблона нет. Тест
+   закрепляет это как факт; выглядит как баг.
+4. **`uploadTemplate` с невалидным файлом не отклоняется.** Не-xlsx буфер не даёт
+   ошибки — шаблон сохраняется в кеш, но без `fileBuffer` (файл потом придётся
+   скачивать с сервера). Тест фиксирует это поведение.
+5. **`readTemplateFileBuffer` запрашивает токен даже после явного не-xlsx ответа**
+   (потому что `fetchXlsx` вернул `null`, как при 404). Это следует из логики
+   `if (!buffer)`; не ошибка, но лишний запрос `getToken`.
+6. **`refreshTemplates` не входила в список постановки**, но протестирована
+   дополнительно (4 теста), так как это экспортируемая функция с ветками ошибок.
