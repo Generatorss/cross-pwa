@@ -218,3 +218,70 @@ grantWrite(C:\Projects\cross-pwa)
 (`fa3b992`) и обновления ожиданий теста (`a2cfeda`) это уже неактуально:
 `pairCount = pairs.length`, тесты ожидают реальное число пар. Отчёт B2 дописан
 ниже, раздел B1 не переписывался.
+
+---
+
+## B3 — settings.test.ts
+
+- **Прочитано:** `src/utils/settings.ts` (28 строк целиком), `src/utils/outbox.ts`
+  (243 строки целиком — чтобы понять, что подменяем), эталон мока
+  `src/utils/journalLegend.test.ts`.
+- **Тестов:** 18
+- **Коммит:** `e8688b8` — `test(settings): покрыть чтение, запись и fallback-значения настроек`
+- **Ветка:** `agent/tests-batch-2-v2` (от `chore/ai-setup`, `fa3b992`)
+- **Статус:** закрыта
+- **CI:** не проверен (push не выполнялся)
+
+### Расхождение с запросом
+
+В запросе B3 была названа правкой `src/utils/labels.test.ts`, но:
+1. изменять существующий `*.test.ts` запрещают `AGENTS.md` и pre-commit-хук
+   (разрешены только **новые** `*.test.ts`; хук проверяет `--diff-filter=A`);
+2. в `docs/AGENT-TASKS-BATCH-2.md` задача B3 — это `src/utils/settings.test.ts`
+   (`getSetting`, `setSetting`, `SETTING_KEYS`), а `labels.test.ts` была задачей A4.
+
+Пользователь выбрал вариант «сделать B3 по docs — settings.test.ts».
+`src/utils/labels.test.ts` не изменялся (18 тестов, как и были).
+
+### Что покрыто
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| `SETTING_KEYS` | 1 | `ORGANIZATION = 'organization'`, `AUTO_SYNC_INTERVAL = 'auto_sync_interval'` |
+| `getSetting` | 8 | fallback на `defaultValue` без записи; пустой default; сохранённое значение; сохранённая `''` — значение, а не fallback; другой ключ; `null`/`undefined` в `value` → fallback; пробелы возвращаются как есть |
+| `setSetting`: создание | 4 | `saveCreate` с id, полным record, payload и `now`; запись → чтение; пустая строка; два разных ключа из `SETTING_KEYS` |
+| `setSetting`: обновление | 5 | `saveUpdate` с существующим id и патчем `{ value, updated }`; повторная запись; изоляция ключей; `created` не меняется; для нового ключа — своя запись |
+
+### Моки
+
+- `vi.mock('@/db')` — таблица `settings` с цепочкой `where('key').equals(key).first()`,
+  состояние в памяти через `vi.hoisted`.
+- `vi.mock('@/utils/outbox')` — `saveCreate`/`saveUpdate` подменены: они пишут
+  в тот же in-memory store, поэтому сценарий «запись → чтение» проверяется целиком.
+- `vi.mock('@/utils/id')` — `generatePbId` возвращает предсказуемые `id-1`, `id-2`, …
+- Время фиксируется `vi.useFakeTimers()` + `vi.setSystemTime(...)` (`NOW`),
+  после каждого теста — `vi.useRealTimers()`.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **174 passed (11 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 275 warnings, exit 0 — зелёный |
+
+По новому файлу `eslint` — 0 ошибок и 0 предупреждений.
+
+### Подозрения о багах (не исправлялись, исходник не менялся)
+
+1. **Гонка при первом сохранении.** `setSetting` читает запись, затем отдельно
+   вызывает `saveCreate`/`saveUpdate` без транзакции. Два параллельных `setSetting`
+   для одного нового ключа могут оба увидеть отсутствие записи и создать дубли.
+   Не проверялось тестом (потребовало бы управления порядком выполнения).
+2. **Асимметрия created.** Локальная запись в `saveCreate` содержит `created: now`,
+   а payload для outbox — нет (`{ id, key, value, updated }`). Сервер не получит
+   `created` от клиента. Возможно, так и задумано (сервер ставит дату сам) —
+   зафиксировано как наблюдение.
+3. **`setSetting` не валидирует значение.** Функция сохраняет любую строку,
+   включая пустую и из пробелов; `getSetting` вернёт её как есть. Поведение
+   закреплено тестами (это факт), но валидация — на стороне вызывающего.
