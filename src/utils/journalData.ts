@@ -4,11 +4,11 @@ import { boxShortLabel, firstFilled } from './labels'
 export interface JournalPairRow {
   pairNumber: number
   name: string
-  nameA: string // ← NEW
-  nameB: string // ← NEW
+  nameA: string
+  nameB: string
   address: string
-  addressA: string // ← NEW
-  addressB: string // ← NEW
+  addressA: string
+  addressB: string
 }
 
 export interface JournalBoxData {
@@ -16,8 +16,8 @@ export interface JournalBoxData {
   rack: any
   cabinet: any
   object: any
-  boxLabel: string // "1.0"
-  pairCount: number // вместимость = plints.length * 10
+  boxLabel: string
+  pairCount: number
   rows: JournalPairRow[]
 }
 
@@ -90,6 +90,7 @@ function composeAddress(a: string, b: string): string {
 export async function buildBoxData(boxId: string): Promise<JournalBoxData | null> {
   const box: any = await db.boxes.get(boxId)
   if (!box) return null
+
   const rack: any = await db.racks.get(box.rack)
   const cabinet: any = rack ? await db.cabinets.get(rack.cabinet) : null
   const object: any = cabinet ? await db.objects.get(cabinet.object) : null
@@ -123,15 +124,16 @@ export async function buildBoxData(boxId: string): Promise<JournalBoxData | null
 
   const cache = await loadCaches()
 
-  const pairByNum = new Map<number, any>()
-  for (const p of pairs) {
-    pairByNum.set(pairNumById.get(p.id)!, p)
-  }
+  // ИСПРАВЛЕНИЕ: сортируем массив пар напрямую, избегая коллизий ключей в Map
+  const sortedPairs = [...pairs].sort((a, b) => {
+    const numA = pairNumById.get(a.id) || 0
+    const numB = pairNumById.get(b.id) || 0
+    return numA - numB
+  })
 
-  const sortedNums = Array.from(pairByNum.keys()).sort((a, b) => a - b)
   const rows: JournalPairRow[] = []
-  for (const n of sortedNums) {
-    const pair = pairByNum.get(n)!
+  for (const pair of sortedPairs) {
+    const n = pairNumById.get(pair.id) || 0
     const ccPair = ccByPair.get(pair.id) || { A: null, B: null }
     const nameA = ccName(ccPair.A, cache)
     const nameB = ccName(ccPair.B, cache)
@@ -154,7 +156,7 @@ export async function buildBoxData(boxId: string): Promise<JournalBoxData | null
     cabinet,
     object,
     boxLabel: boxShortLabel(rack, box),
-    pairCount: plints.length * 10,
+    pairCount: pairs.length, // ИСПРАВЛЕНИЕ: реальное количество пар
     rows,
   }
 }

@@ -14,10 +14,7 @@ function readRole(): string | undefined {
   return model?.role
 }
 
-// pb.authStore — обычный объект, не реактивный. computed(() => pb.authStore.model?.role)
-// не имеет реактивных зависимостей, поэтому считается один раз и кешируется навсегда:
-// после логина роль не обновлялась. Держим роль в ref и обновляем по подписке —
-// один раз на всё приложение, все вьюхи получают одно и то же состояние.
+// pb.authStore — обычный объект, не реактивный. Держим роль в ref и обновляем по подписке.
 const role = ref<string | undefined>(readRole())
 
 pb.authStore.onChange(() => {

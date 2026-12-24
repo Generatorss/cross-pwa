@@ -3,7 +3,6 @@ import { ref, onMounted } from 'vue'
 import { useAuth } from '@/composables/useAuth'
 import {
   listTemplates,
-  refreshTemplates,
   uploadTemplate,
   setActiveTemplate,
   deleteTemplate,
@@ -17,8 +16,8 @@ const { isAdmin, canEdit } = useAuth()
 
 const templates = ref<TemplateRecord[]>([])
 const loading = ref(false)
-const uploading = ref(false)
 const refreshing = ref(false)
+const uploading = ref(false)
 const workingId = ref<string | null>(null)
 const newName = ref('')
 const newType = ref<TemplateType>('journal_page')
@@ -39,6 +38,15 @@ async function load() {
     alert(`Не удалось загрузить список шаблонов: ${e?.message || e}`)
   } finally {
     loading.value = false
+  }
+}
+
+async function doRefresh() {
+  refreshing.value = true
+  try {
+    await load()
+  } finally {
+    refreshing.value = false
   }
 }
 
@@ -103,40 +111,25 @@ async function doDelete(t: TemplateRecord) {
     return
   }
   const typeLabel = TYPE_LABELS[t.type] || t.type
-  // Предупреждение при удалении активного шаблона.
   const message = t.is_default
     ? `Шаблон «${t.name}» сейчас АКТИВНЫЙ для типа «${typeLabel}».\n\n` +
       'После удаления журнал будет формироваться по встроенному шаблону, ' +
       'пока вы не активируете другой.\n\nУдалить активный шаблон?'
     : `Удалить шаблон «${t.name}»?`
+  
   if (!confirm(message)) return
+  
   workingId.value = t.id
   try {
     await deleteTemplate(t.id)
     await load()
-    // Если запись вернулась в список — удаление не подтверждено сервером.
     if (templates.value.some((item) => item.id === t.id)) {
-      alert(
-        'Шаблон остался в списке: сервер не подтвердил удаление. ' +
-          'Проверьте подключение и повторите.'
-      )
+      alert('Шаблон остался в списке: сервер не подтвердил удаление. Проверьте подключение.')
     }
   } catch (e: any) {
     alert(`Ошибка удаления: ${e?.message || e}`)
   } finally {
     workingId.value = null
-  }
-}
-
-async function doRefresh() {
-  refreshing.value = true
-  try {
-    await refreshTemplates()
-    await load()
-  } catch (e: any) {
-    alert(`Не удалось обновить список: ${e?.message || e}`)
-  } finally {
-    refreshing.value = false
   }
 }
 
