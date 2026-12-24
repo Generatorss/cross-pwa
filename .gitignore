@@ -15,3 +15,6 @@ coverage/
 
 # данные PocketBase — на случай локального запуска (сейчас он на ВМ Debian)
 pb_data/
+
+# служебная DeepSeek Harness
+.dsh-acl-recovery/
