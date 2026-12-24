@@ -57,6 +57,7 @@ const h = vi.hoisted(() => {
         equals: (value: unknown) => {
           const matches = () => templates.filter((row) => row[field] === value)
           return {
+            first: async () => matches()[0] ?? null,
             toArray: async () => matches(),
             and: (predicate: (row: TemplateRow) => boolean) => ({
               toArray: async () => matches().filter(predicate),
@@ -465,15 +466,14 @@ describe('uploadTemplate', () => {
     expect(h.templates[0].fileBuffer).toBeUndefined()
   })
 
-  it('дубликат имени не проверяется локально: create вызывается дважды', async () => {
-    h.collectionApi.create
-      .mockReset()
-      .mockResolvedValueOnce(created)
-      .mockResolvedValueOnce({ ...created, id: 'new2', file: 'new2.xlsx' })
-    await uploadTemplate('Новый', 'journal_page', makeFile(makeBuffer()))
-    await uploadTemplate('Новый', 'journal_page', makeFile(makeBuffer()))
-    expect(h.collectionApi.create).toHaveBeenCalledTimes(2)
-    expect(h.templates.map((t) => t.id)).toEqual(['new1', 'new2'])
+  it('дубликат имени: uploadTemplate отклоняется с ошибкой «уже существует»', async () => {
+    h.templates.push(makeRecord({ id: 'existing', name: 'Новый' }))
+    await expect(
+      uploadTemplate('Новый', 'journal_page', makeFile(makeBuffer()))
+    ).rejects.toThrow('уже существует')
+    expect(h.collectionApi.create).not.toHaveBeenCalled()
+    expect(h.templates).toHaveLength(1)
+    expect(h.templates[0].id).toBe('existing')
   })
 
   it('ошибка create пробрасывается, локальная запись не делается', async () => {
@@ -520,11 +520,24 @@ describe('setActiveTemplate', () => {
     expect(h.templates[0].updated).toBe(nowIso)
   })
 
-  it('несуществующий id: запись не создаётся, но прежний активный деактивируется', async () => {
+  it('несуществующий id: ошибка «не найден», прежний активный остаётся активным', async () => {
     h.templates.push(makeRecord({ id: 'old', is_default: true }))
-    await setActiveTemplate('ghost', 'journal_page')
+    await expect(setActiveTemplate('ghost', 'journal_page')).rejects.toThrow('не найден')
     expect(h.templates).toHaveLength(1)
-    expect(h.templates[0].is_default).toBe(false)
+    expect(h.templates[0].is_default).toBe(true)
+    expect(h.db.templates.update).not.toHaveBeenCalled()
+    expect(h.collectionApi.update).not.toHaveBeenCalled()
+  })
+
+  it('несовпадение типа: ошибка «не совпадает», прежний активный остаётся активным', async () => {
+    h.templates.push(
+      makeRecord({ id: 'old', type: 'journal_page', is_default: true }),
+      makeRecord({ id: 'cover1', type: 'cover', is_default: false })
+    )
+    await expect(setActiveTemplate('cover1', 'journal_page')).rejects.toThrow('не совпадает')
+    expect(h.templates.find((t) => t.id === 'cover1')?.is_default).toBe(false)
+    expect(h.templates.find((t) => t.id === 'old')?.is_default).toBe(true)
+    expect(h.db.templates.update).not.toHaveBeenCalled()
   })
 
   it('при подключении снимает is_default со старых на сервере и ставит новому', async () => {
@@ -600,11 +613,13 @@ describe('deleteTemplate', () => {
     expect(h.templates.map((t) => t.id)).toEqual(['t1'])
   })
 
-  it('активный шаблон удаляется как обычный — предупреждения нет', async () => {
+  it('активный шаблон удалить нельзя: ошибка, запись и сервер не тронуты', async () => {
     h.flags.pbUrlMissing = false
     h.templates.push(makeRecord({ id: 'active', is_default: true }))
-    await deleteTemplate('active')
-    expect(h.templates).toHaveLength(0)
+    await expect(deleteTemplate('active')).rejects.toThrow('Нельзя удалить активный шаблон')
+    expect(h.templates).toHaveLength(1)
+    expect(h.templates[0].is_default).toBe(true)
+    expect(h.collectionApi.delete).not.toHaveBeenCalled()
     expect(console.warn).not.toHaveBeenCalled()
   })
 })

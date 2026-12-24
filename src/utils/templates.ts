@@ -169,6 +169,12 @@ export async function uploadTemplate(
   type: TemplateType,
   file: File
 ): Promise<TemplateRecord> {
+  // ИСПРАВЛЕНИЕ: Проверка на дубликат имени локально
+  const existingLocal = await db.templates.where('name').equals(name).first()
+  if (existingLocal) {
+    throw new Error(`Шаблон с именем "${name}" уже существует`)
+  }
+
   const form = new FormData()
   form.append('name', name)
   form.append('type', type)
@@ -194,6 +200,15 @@ export async function uploadTemplate(
 }
 
 export async function setActiveTemplate(id: string, type: TemplateType): Promise<void> {
+  // ИСПРАВЛЕНИЕ: Проверяем существование шаблона до деактивации других
+  const template = await db.templates.get(id)
+  if (!template) {
+    throw new Error(`Шаблон с id "${id}" не найден`)
+  }
+  if (template.type !== type) {
+    throw new Error(`Тип шаблона "${template.type}" не совпадает с запрошенным "${type}"`)
+  }
+
   const now = new Date().toISOString()
   // Локально — сразу, чтобы выбор работал офлайн.
   await db.transaction('rw', db.templates, async () => {
@@ -225,6 +240,13 @@ export async function deleteTemplate(id: string): Promise<void> {
   if (pbUrlMissing) {
     throw new Error('Удаление шаблона требует подключения к серверу.')
   }
+
+  // ИСПРАВЛЕНИЕ: Нельзя удалить активный шаблон
+  const template = await db.templates.get(id)
+  if (template?.is_default) {
+    throw new Error('Нельзя удалить активный шаблон. Сначала назначьте другой шаблон активным для этого типа.')
+  }
+
   // Сначала сервер: иначе через 30 секунд кэш вернёт удалённую запись обратно.
   try {
     await pb.collection(COLLECTION).delete(id)

@@ -647,3 +647,92 @@ grantWrite(C:\Projects\cross-pwa)
 Ветка `agent/tests-batch-2-v2`. Push не выполнялся, CI не проверен.
 `docs/AGENT-TASKS-BATCH-3.md` был проиндексирован до начала работы и в коммиты
 агента не включался (оставался вне моего индекса).
+
+---
+
+## Синхронизация тестов с исправлениями исходников (pocketbase.ts, templates.ts)
+
+По прямому указанию пользователя изменены **существующие** тестовые файлы
+(исключение из обычного правила; пользователь сообщил, что коммит этих правок
+делается человеком через `ALLOW_PROTECTED=1`).
+
+### Исправления в исходниках (сделаны человеком, не мной)
+
+- `src/api/pocketbase.ts`: результат `switchUserDatabase(...)` теперь оборачивается
+  в `.catch((err) => console.error(...))` — и при импорте, и в `onChange`.
+- `src/utils/templates.ts`:
+  - `uploadTemplate` проверяет дубликат имени через
+    `db.templates.where('name').equals(name).first()` и бросает
+    `Шаблон с именем "${name}" уже существует`;
+  - `setActiveTemplate` проверяет существование шаблона (`… не найден`) и
+    совпадение типа (`… не совпадает …`) **до** деактивации старого;
+  - `deleteTemplate` запрещает удаление активного шаблона (`Нельзя удалить активный шаблон`).
+
+### Изменения в тестах
+
+- `src/api/pocketbase.test.ts` (было 15 тестов → стало **17**):
+  - мок `@/db`: `switchUserDatabase` теперь `vi.fn().mockResolvedValue(undefined)`
+    (возвращает Promise); в `beforeEach` сбрасывается и снова возвращает resolved;
+  - добавлен spy `console.error` (восстановление в `afterEach`);
+  - при импорте теперь **дважды** вызываются `loadFromCookie` и `switchUserDatabase`
+    — ожидания/последовательность обновлены (`[[null],[null],['u1'],['u2'],[null]]`),
+    см. замечание о дублировании ниже;
+  - новые тесты: reject `switchUserDatabase` при импорте не роняет модуль, а
+    логируется через `console.error` (2 вызова); reject в `onChange` логируется
+    и не мешает `exportToCookie`/записи cookie.
+- `src/utils/templates.test.ts` (было 58 → стало **59**):
+  - в мок Dexie добавлен `first: async () => matches()[0] ?? null` для цепочки
+    `where('name').equals(name).first()`;
+  - тест «дубликат имени …» теперь ожидает `rejects.toThrow('уже существует')`,
+    проверяет, что `create` не вызывался и существующая запись осталась;
+  - тест несуществующего id: `setActiveTemplate('ghost', …)` → `rejects.toThrow('не найден')`,
+    прежний активный остался `is_default: true`, `update` не вызывался;
+  - тест удаления активного: `deleteTemplate('active')` → `rejects.toThrow('Нельзя удалить активный шаблон')`,
+    запись осталась, серверный `delete` не вызывался;
+  - добавлен новый тест несовпадения типа (`… не совпадает …`) — активный флаг
+    не меняется, `update` не вызывается.
+
+### Самопроверка (после обновления тестов)
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **314 passed (17 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 275 warnings, exit 0 — зелёный |
+
+### Статус коммита: ЗАБЛОКИРОВАН pre-commit-хуком
+
+Попытка штатного коммита `test: обновить тесты pocketbase и templates под новую
+бизнес-логику` отклонена:
+
+```
+ОТКЛОНЕНО: агенту разрешены только новые *.test.ts и docs/AGENT-LOG.md
+Запрещённые пути: docs/AGENT-TASKS-BATCH-3.md, src/api/pocketbase.ts, src/utils/templates.ts
+Правка существующих тестов: src/api/pocketbase.test.ts, src/utils/templates.test.ts
+```
+
+Коммит **не создан**. Изменения тестов и этот лог оставлены в индексе; для
+коммита человеком нужен `ALLOW_PROTECTED=1 git commit ...`. Агент
+`--no-verify`/`ALLOW_PROTECTED=1` не использовал.
+
+### Наблюдение: дублирование при импорте в `pocketbase.ts`
+
+В текущем `src/api/pocketbase.ts` блок
+
+```
+pb.authStore.loadFromCookie(document.cookie)
+switchUserDatabase(pb.authStore.model?.id || null).catch(...)
+```
+
+повторён **дважды** подряд (строки 12–24). Поэтому при импорте
+`loadFromCookie` и `switchUserDatabase` вызываются два раза, а при reject
+`switchUserDatabase` `console.error` вызывается тоже дважды. Тесты приведены
+в соответствие с фактом (ожидают 2 вызова). Похоже на случайную дубликацию при
+внесении исправления; если её убрать — ожидания в `pocketbase.test.ts` нужно
+вернуть к 1 вызову (`loadFromCookie`, `switchUserDatabase` и одного
+`console.error` при reject на импорте).
+
+Прочее: индекс `name` у таблицы `templates` в Dexie есть
+(`'id, name, type, is_default, updated'`), поэтому новый `where('name')` корректен.
+Проверка дубликата имени не учитывает тип шаблона (имя глобально уникально в
+локальном кеше) и не проверяет серверные дубликаты — только локальный кеш.
