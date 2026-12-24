@@ -462,3 +462,61 @@ grantWrite(C:\Projects\cross-pwa)
    `if (!buffer)`; не ошибка, но лишний запрос `getToken`.
 6. **`refreshTemplates` не входила в список постановки**, но протестирована
    дополнительно (4 теста), так как это экспортируемая функция с ветками ошибок.
+
+---
+
+## D2 — useAuth.test.ts (Batch 3)
+
+- **Прочитано:** `src/composables/useAuth.ts` (41 строка целиком), `docs/AGENT-TASKS-BATCH-3.md`.
+- **Тестов:** 20 (новый файл `src/composables/useAuth.test.ts`, 249 строк)
+- **Коммит:** `8c3b9a9` — `test(useAuth): покрыть роли, права и реакцию на onChange`
+- **Ветка:** `agent/tests-batch-2-v2`
+- **Статус:** закрыта
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (20 тестов)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Состав результата | 1 | все 9 ключей: `role`, `isAdmin`, `isEditor`, `isViewer`, `canEdit`, `canEditOperational`, `canManageStructure`, `canManageDictionaries`, `canDelete` |
+| Инициализация из `pb.authStore.model` | 6 | admin; editor; viewer; `model = null`; model без `role`; неизвестная роль `moderator` (все флаги false, `isViewer` тоже false) |
+| Подписка `onChange` | 6 | ровно один обработчик при импорте; viewer → admin; admin → editor; логаут (model = null); логин из null в viewer; до вызова колбэка роль не меняется |
+| Матрица прав | 3 | `canEdit` — true для admin/editor, false viewer/undefined; `canDelete` — только admin; `isViewer` — viewer и undefined, не для admin/editor |
+| Алиасы прав | 3 | `canEditOperational === canEdit`; `canManageStructure` и `canManageDictionaries` — тот же computed, что `isAdmin`; `canDelete === isAdmin` |
+| Общий module-level стейт | 1 | два вызова `useAuth()` возвращают одни и те же ref/computed; смена роли видна обоим |
+
+### Моки и изоляция
+
+- `vi.mock('@/api/pocketbase')` — контролируемый `pb.authStore`: `model` и `onChange`,
+  который сохраняет колбэк в массив `handlers` (через `vi.hoisted`).
+- `useAuth.ts` инициализирует module-level `role` при импорте и подписывается на
+  `onChange`, поэтому перед каждым сценарием — `vi.resetModules()`, затем
+  динамический `import('./useAuth')` с нужным `model`.
+- Смена роли в тестах: `h.authStore.model = …` + вызов сохранённого колбэка
+  `emitChange()`. До вызова колбэка роль намеренно не меняется (это проверено).
+- Vue (`ref`, `computed`) — настоящий, без мока; проверяется `.value`.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **273 passed (15 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 275 warnings, exit 0 — зелёный |
+
+`eslint` по `useAuth.test.ts` — 0 ошибок, 0 предупреждений.
+
+### Наблюдения (исходник не менялся)
+
+1. **Неизвестная роль не даёт никаких прав, включая `isViewer`.** Для `role = 'moderator'`
+   все флаги false. Безопасно, но UI может не понять, что показывать пользователю
+   с опечаткой/новой ролью — стоит убедиться, что это ожидаемо.
+2. **`readRole` не валидирует тип.** `model.role` приводится к `string | undefined`
+   без проверки: нестроковое значение (например, число) попадёт в `role.value`.
+   Все флаги при этом будут false. В тестах не закреплялось (нужен был бы cast).
+3. **Подписка `onChange` не отписывается** — она создаётся один раз на модуль при
+   импорте. Для singleton-модуля это ожидаемо, но при HMR/повторном импорте
+   возможны лишние подписки.
+4. **`role` экспортируется как изменяемый ref.** Вызывающий код может записать
+   `role.value = 'admin'` в обход `authStore`; защиты от этого нет. Тестами
+   такое использование не поощрялось.
