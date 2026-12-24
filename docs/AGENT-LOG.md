@@ -285,3 +285,105 @@ grantWrite(C:\Projects\cross-pwa)
 3. **`setSetting` не валидирует значение.** Функция сохраняет любую строку,
    включая пустую и из пробелов; `getSetting` вернёт её как есть. Поведение
    закреплено тестами (это факт), но валидация — на стороне вызывающего.
+
+---
+
+## B3 — дополнение: settings.errors.test.ts
+
+Дополнительные тесты к B3: требование «обработка ошибок» из постановки.
+В `settings.ts` нет кэширования и нет `try/catch`; проверено наблюдаемое
+поведение — ошибки зависимостей пробрасываются вызывающему.
+
+- **Прочитано:** `src/utils/settings.ts` (28 строк, повторно), `src/utils/outbox.ts`.
+- **Тестов:** 6
+- **Коммит:** `371c8c1` — `test(settings): покрыть проброс ошибок чтения и записи`
+- **Ветка:** `agent/tests-batch-2-v2`
+- **Статус:** закрыта
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто
+
+| Тест | Проверяет |
+|---|---|
+| `getSetting`: ошибка чтения | reject из `db.settings…first()` пробрасывается |
+| `getSetting`: ошибка не = fallback | reject не подменяется `defaultValue` |
+| `setSetting`: ошибка чтения | reject из чтения существующей записи; ни `saveCreate`, ни `saveUpdate` не вызваны |
+| `setSetting`: ошибка `saveCreate` | reject пробрасывается; `saveUpdate` не вызван |
+| `setSetting`: ошибка `saveUpdate` | reject пробрасывается; `saveCreate` не вызван (дубль не создаётся) |
+| `setSetting`: ошибка `generatePbId` | синхронный throw пробрасывается; `saveCreate` не вызван |
+
+### Что не покрыто и почему
+
+- **Кэширование** — в `settings.ts` его нет (нет ни `Map`, ни переменной кэша),
+  тестировать нечего.
+- **Сетевые сбои** — `settings.ts` не ходит в сеть: запись идёт через
+  `saveCreate`/`saveUpdate` в outbox; их ошибки и проверены.
+
+### Самопроверка (после добавления файла)
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **195 passed (13 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 275 warnings, exit 0 — зелёный |
+
+`eslint` по `settings.errors.test.ts` — 0 ошибок, 0 предупреждений.
+
+---
+
+## B4 — cableLabels.extra.test.ts
+
+- **Прочитано:** `src/utils/cableLabels.ts` (30 строк целиком), существующий
+  `src/utils/cableLabels.test.ts` (98 строк, 11 тестов — **не изменялся**),
+  `src/utils/labels.ts`, `src/utils/resolve.ts`.
+- **Тестов:** 15 (новый файл `src/utils/cableLabels.extra.test.ts`, 155 строк)
+- **Коммит:** `27d75ba` — `test(cableLabels): покрыть граничные случаи меток в отдельном файле`
+- **Ветка:** `agent/tests-batch-2-v2`
+- **Статус:** закрыта
+- **CI:** не проверен (push не выполнялся)
+
+### Расхождение с docs
+
+В `docs/AGENT-TASKS-BATCH-2.md` под B4 числится `src/utils/templates.test.ts`.
+По последнему указанию пользователя B4 переназначена на расширение тестов
+`cableLabels` — сделан новый файл `cableLabels.extra.test.ts` (существующий
+`cableLabels.test.ts` трогать нельзя: правка существующих тестов запрещена
+`AGENTS.md` и pre-commit-хуком).
+
+### Что покрыто (15 тестов)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| `resolvePairLabel`: id | 3 | id короче 4 символов (`?ab`); id ровно 4 символа (`?abcd`); `undefined` вместо id → `''` без обращения к базе |
+| `resolvePairLabel`: неполная иерархия | 3 | plint есть, box не найден → `?-04`; box есть, rack не найден → `7-04`; старый короткий номер бокса + стойка → `1.0-04` |
+| `resolvePairLabel`: формат | 4 | box без number — fallback на name (`5.2-04`); номер 100 не обрезается (`0.0-100`); `pair_number` строкой `'7'` → `0.0-07`; нечисловой `'abc'` → `0.0-NaN` (факт) |
+| `resolvePairLocation`: неполные данные | 3 | без объекта — только шкаф; объект без имени не даёт пустой сегмент; пустой контекст `{}` → `''` |
+| `resolvePairLocation`: ошибки/пустой id | 2 | reject из `resolvePairContext` проглатывается → `''`; пустой id не вызывает `resolvePairContext` |
+
+### Моки
+
+`vi.mock('@/db')` (таблицы `pairs`, `plints`, `boxes`, `racks` с `get(id)`) и
+`vi.mock('@/utils/resolve')` (`resolvePairContext`) — по образцу существующего
+`cableLabels.test.ts`, через `vi.hoisted`. `boxShortLabel` берётся настоящий.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **195 passed (13 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 275 warnings, exit 0 — зелёный |
+
+`eslint` по `cableLabels.extra.test.ts` — 0 ошибок, 0 предупреждений.
+
+### Подозрения о багах (не исправлялись, исходник не менялся)
+
+1. **Нечисловой `pair_number` попадает в подпись как `NaN`.** `Number(pair.pair_number || 0)`
+   не проверяет результат; при `'abc'` подпись — `0.0-NaN`. Факт закреплён тестом.
+2. **`resolvePairLabel` не перехватывает ошибки DB, в отличие от `resolvePairLocation`.**
+   `resolvePairLocation` обёрнут в `try/catch` и вернёт `''`, а `resolvePairLabel`
+   при reject из `db.pairs.get` бросит исключение. Асимметрия поведения при сбое базы.
+3. **`resolvePairLabel(undefined)` возвращает `''`, но `resolvePairLabel('????')`-ошибки
+   неотличимы от настоящих меток**: короткий id даёт `?ab` без разделителя — как и
+   в ранее отмеченном `resolvePairLabel` для ненайденной пары.
+4. **Номер пары 100 и более** не ломает паддинг — проверено (это факт, не баг).
