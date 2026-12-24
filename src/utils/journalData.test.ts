@@ -98,38 +98,38 @@ describe('buildBoxData: пустой бокс без плинтов', () => {
     expect(result?.rows).toEqual([])
   })
 
-  it('плинт без пар даёт pairCount = 10 и rows пустой', async () => {
+  it('плинт без пар даёт pairCount = 0 и rows пустой', async () => {
     seedHierarchy()
     seedPlintWithPairs('plint1', '1', [])
     const result = await buildBoxData('box1')
-    expect(result?.pairCount).toBe(10)
+    expect(result?.pairCount).toBe(0)
     expect(result?.rows).toEqual([])
   })
 })
 
-describe('buildBoxData: pairCount = число плинтов * 10', () => {
-  it('один плинт — 10', async () => {
+describe('buildBoxData: pairCount = реальное число пар', () => {
+  it('один плинт с одной парой — 1', async () => {
     seedHierarchy()
     seedPlintWithPairs('plint1', '1', [1])
     const result = await buildBoxData('box1')
-    expect(result?.pairCount).toBe(10)
+    expect(result?.pairCount).toBe(1)
   })
 
-  it('два плинта — 20', async () => {
+  it('два плинта по одной паре — 2', async () => {
     seedHierarchy()
     seedPlintWithPairs('plint1', '1', [1])
     seedPlintWithPairs('plint2', '2', [2])
     const result = await buildBoxData('box1')
-    expect(result?.pairCount).toBe(20)
+    expect(result?.pairCount).toBe(2)
   })
 
-  it('три плинта — 30, независимо от числа пар', async () => {
+  it('три плинта, четыре пары — 4 (пустой плинт не считается)', async () => {
     seedHierarchy()
     seedPlintWithPairs('plint1', '1', [1, 2, 3])
     seedPlintWithPairs('plint2', '2', [])
     seedPlintWithPairs('plint3', '3', [4])
     const result = await buildBoxData('box1')
-    expect(result?.pairCount).toBe(30)
+    expect(result?.pairCount).toBe(4)
   })
 })
 
@@ -187,14 +187,14 @@ describe('buildBoxData: границы 99 / 100 / 101 пара', () => {
     expect(result?.rows[100].pairNumber).toBe(101)
   })
 
-  it('два плинта по 100 пар — 200 строк и pairCount = 20', async () => {
+  it('два плинта по 100 пар — 200 строк и pairCount = 200', async () => {
     seedHierarchy()
     const nums = Array.from({ length: 100 }, (_, i) => i + 1)
     seedPlintWithPairs('plint1', '1', nums)
     seedPlintWithPairs('plint2', '2', nums.map((n) => n + 100))
     const result = await buildBoxData('box1')
     expect(result?.rows).toHaveLength(200)
-    expect(result?.pairCount).toBe(20)
+    expect(result?.pairCount).toBe(200)
     expect(result?.rows[0].pairNumber).toBe(1)
     expect(result?.rows[199].pairNumber).toBe(200)
   })
@@ -393,7 +393,7 @@ describe('buildBoxData: некорректные данные', () => {
     store.plints.push({ id: 'plint-other', box: 'other-box', number: '2' })
     store.pairs.push({ id: 'other-p1', plint: 'plint-other', pair_number: 5 })
     const result = await buildBoxData('box1')
-    expect(result?.pairCount).toBe(10)
+    expect(result?.pairCount).toBe(1)
     expect(result?.rows.map((r) => r.pairNumber)).toEqual([1])
   })
 })
