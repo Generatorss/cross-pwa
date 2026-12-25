@@ -17,7 +17,7 @@
     "test": "vitest run",
     "lint": "eslint \"src/**/*.{js,ts,vue}\" --fix",
     "format": "prettier --write \"src/**/*.{js,ts,vue,json,css,scss,md}\"",
-	"postinstall": "git config core.hooksPath .git-hooks"
+	"postinstall": "git config core.hooksPath .git-hooks && copy .git-hooks\\pre-commit .git\\hooks\\pre-commit"
   },
   "dependencies": {
     "dexie": "^4.0.0",
