@@ -867,4 +867,3 @@ switchUserDatabase(pb.authStore.model?.id || null).catch(...)
 не использовал.
 
 **По правилу 4 остановился: Трек 3 (Type Safety) и Трек 1 (Batch 4 — новые тесты
-composables) в этой сессии не начинались.** Продолжать их после коммита человека.
