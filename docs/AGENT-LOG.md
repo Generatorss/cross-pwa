@@ -1221,3 +1221,69 @@ composables) в этой сессии не начинались.** Продол�
 6. **`cable = undefined` при «не найден»**. `db.cables.get` возвращает `undefined`
    (Dexie), в тесте использован `null`; refs `any` не мешает. Типизация
    `cable/objects/cores/allCores` осталась `any` — кандидат на Type Safety.
+
+---
+
+## Batch 4, Трек 1, часть 5 — `src/composables/useCableRows.test.ts`
+
+- **Прочитано:** `src/composables/useCableRows.ts` (177 строк целиком),
+  `groupCoreRows`/`CoreGroupRow` (`src/utils/cableAccounting.ts`),
+  использование в `src/views/CableDetailView.vue`.
+- **Тестов:** 31 (новый файл `src/composables/useCableRows.test.ts`)
+- **Коммит:** новый `*.test.ts` + отчёт — хук пропускает (см. ниже)
+- **Ветка:** `chore/ai-setup`
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (31 тест)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Начальное состояние и `coreRows` | 4 | пустые `selectedRowKeys`/`deletingRows`; группировка `DEFAULT_CORES` (ключи `pair|p1|p2`, `pair|p3|p4`, `core|c4`, `coreIds`, `coreNumbers`, `coreLetters`, `fromPair/toPair`, `broken`); реактивность при `push` и замене массива `cores`; пустые cores → `coreRows=[]`, `allRowsSelected=false`, `toggleAllRows` не добавляет ключей; `rowLetters` и `rowIsPair` |
+| `rowSummary` | 4 | «Пара <label>» из `pairLabels`; fallback на id пары; сломанная строка из одной жилы → «Разбитая пара»; сломанная строка с двумя `coreIds` → «Пара <label> (разбитая)» (вручную, такая строка не создаётся groupCoreRows) |
+| Выбор строк | 4 | `toggleRow` добавляет/убирает ключ и создаёт новый Set (старый не мутирует); `toggleAllRows` все/пусто/из частичного — все; `selectedRowCount` и `selectedCoreIds` только по `coreRows`; устаревшие ключи: `selectedCoreIds=[]`, но `someRowsSelected=true` (фактическое поведение) |
+| `removeSelectedRows` | 6 | не админ → alert; ничего не выбрано → alert; отмена confirm (текст с числом жил/строк), выбор сохранён; успех: `deletingRows=true` во время `saveDelete`, удаление всех `coreIds` по порядку, `cancelForm` для `editingId`, `reload`, очистка выбора; частичная ошибка (`console.error`, оставляет строку с неудалённой жилой, alert «Удалено: 1 из 2…», reload); ошибка `reload` → alert «Ошибка: …», `deletingRows=false` |
+| `removeCore` | 7 | не админ → alert; отмена confirm (вопрос «… — обе жилы?»); успех для пары из двух жил (оба `saveDelete`, `cancelForm`, снятие выбора строки, reload); успех для одной жилы (вопрос без «— обе жилы»); частичная ошибка; все `saveDelete` упали (reload не вызывается); ошибка `reload` после успешного удаления |
+| `openEditRow` и `editingPairLabel` | 6 | `openEditRow` выставляет `editingRowKey` и вызывает `openEdit` с первой жилой; при отсутствии core в `getCores` ключ ставится, `openEdit` не вызывается; `editingPairLabel` пуст без ключа/для неизвестного ключа; «Пара <label> (буквы)» с fallback на id; реактивность при смене `editingRowKey` и `pairLabels`; пустой fromPair → пустая строка |
+
+### Моки
+
+- `vi.mock('@/utils/outbox')` — `saveDelete` (resolve/reject/deferred);
+- `useCableRows.ts` **не импортирует** `@/db`/`@/api/pocketbase` — только
+  `@/utils/outbox` и чистую `groupCoreRows`, поэтому их моки не нужны;
+- `groupCoreRows`/`CoreGroupRow` — настоящие; Vue `ref/computed` — настоящие,
+  `editingId`/`editingRowKey` — refs, передаваемые в `CableRowsDeps`;
+- `confirm`/`alert` — `vi.stubGlobal`; `console.error` — spy (`mockImplementation`).
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/composables/useCableRows.test.ts` | **31 passed** |
+| `npm run test` | **483 passed (23 файла)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 247 warnings, exit 0 — зелёный |
+
+`eslint` по `useCableRows.test.ts` — 0 ошибок, 0 предупреждений. Первый прогон
+тестов был зелёным, исходник не менялся.
+
+### Наблюдения по исходнику (не исправлялись, Track 1 — только тесты)
+
+1. **`someRowsSelected` считает `selectedRowKeys.size`, а не пересечение с
+   `coreRows`.** После замены `cores` устаревшие ключи остаются в Set: возможна
+   ситуация `selectedCoreIds=[]` и `selectedRowCount=0`, но `someRowsSelected=true`.
+   Тест это фиксирует. `toggleAllRows`/`allRowsSelected` используют ключи текущих
+   строк, поэтому ведут себя иначе.
+2. **`removeSelectedRows`/`removeCore` не проверяют `deletingRows`** — повторный
+   вызов во время удаления может запустить параллельные пачки `saveDelete`.
+3. **`removeSelectedRows` вызывает `deps.reload()` даже если все `saveDelete`
+   упали** (`deleted=0`), а `removeCore` — только если `deleted > 0`. Разное
+   поведение при полном провале.
+4. **`removeCore` снимает выбор строки, даже если ни одна жила не удалена**
+   (при полном провале строка исчезает из selectedRowKeys).
+5. **Ветка `rowSummary` для `!rowIsPair && row.coreIds.length === 2`** («Пара …
+   (разбитая)») недостижима через `groupCoreRows`: сломанные строки всегда
+   создаются с одним coreId. Проверена вручную через `CoreGroupRow`.
+6. **`openEditRow` выставляет `editingRowKey` даже если core не найден** —
+   возможен ключ без соответствующей жилы (видимого openEdit не происходит).
+7. В `CableRowsDeps`/`catch` исходника остались `any` (`getCores`, `openEdit`,
+   `catch e: any`) — кандидаты на Type Safety-проход.
