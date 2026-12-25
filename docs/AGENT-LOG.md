@@ -950,3 +950,70 @@ composables) в этой сессии не начинались.** Продол�
   (18 файлов); `npm run typecheck` — 0 ошибок; `npm run lint` — 0 errors,
   250 warnings (↓25).
 - Коммит был отклонён хуком и затем закоммичен человеком с `ALLOW_PROTECTED=1`.
+
+---
+
+## Batch 4, Трек 1 — `src/composables/useAutoSync.test.ts` (первый непокрытый composable)
+
+- **Прочитано:** `src/composables/useAutoSync.ts` (122 строки целиком), сигнатуры
+  `syncAll` (`src/sync/engine.ts`), `countUnsynced` (`src/utils/outbox.ts`),
+  `getSetting` (`src/utils/settings.ts`), списки `src/composables/`.
+- **Тестов:** 34 (новый файл `src/composables/useAutoSync.test.ts`)
+- **Коммит:** будет создан ниже (новый тестовый файл разрешён хуком)
+- **Ветка:** `chore/ai-setup`
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (34 теста)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Начальное состояние и `refreshPending` | 4 | начальные refs (`online`, `syncing`, `lastSyncAt`, `lastError`, `pendingCount`); `online` = `navigator.onLine=false` при импорте; `refreshPending` обновляет `pendingCount`; reject `countUnsynced` пробрасывается и не меняет счётчик |
+| `runSync` | 9 | успех: результат, `lastSyncAt`, пустой `lastError`, `pendingCount`, `syncing=false`; failed/conflicted → текст ошибки; reject `syncAll` → `null`, `lastError`, warn, `lastSyncAt=null`, сброс `syncing`; reject без message → fallback «Ошибка синхронизации»; `null` при `pbUrlMissing` / offline / невалидной авторизации / `syncing=true`; параллельный вызов во время in-flight → `null`, `syncAll` один раз |
+| `startAutoSync` и события | 14 | регистрация `onChange` и 4 слушателей (`online`, `offline`, `pagehide`, `visibilitychange`), чтение интервала, `countUnsynced`, число таймеров; идемпотентность; `offline`/`online` обновляют `online.value`, online запускает `runSync`; `pagehide` и `visibilitychange(visible)` запускают autoSync при pending>0; hidden — нет; пропуски autoSync при pending=0 / offline / невалидной авторизации / `syncing=true`; `onChange` с валидной сессией (switchUserDatabase(id), applyAutoSyncInterval, runSync) и с невалидной (только switchUserDatabase(null)); ошибка `getSetting` → fallback 60 с без warning; таймер опроса каждые 10 с обновляет `pendingCount` |
+| `applyAutoSyncInterval` | 7 | без `startAutoSync` таймеры не создаются; нижняя граница 5 с (на 4999 мс не срабатывает, на 5000 — срабатывает); 4 → fallback 60 с; 3601 → fallback 60 с; 3600 допустима; `'abc'` → 60 с; повторный вызов очищает старый таймер и создаёт новый (120 с) |
+
+### Моки
+
+- `vi.mock('@/api/pocketbase')` — `pb.authStore` (`isValid`, `model`, `onChange`),
+  живой `pbUrlMissing` через getter;
+- `vi.mock('@/db')` — `db.outbox.where('status').equals('pending').count()` и
+  `switchUserDatabase` (Promise);
+- `vi.mock('@/utils/outbox')`, `vi.mock('@/sync/engine')`, `vi.mock('@/utils/settings')`;
+- реальные `ref` из Vue; `vi.useFakeTimers` с `toFake` для таймеров и `Date`;
+  `vi.spyOn(navigator, 'onLine', 'get')`, `vi.spyOn(document, 'visibilityState', 'get')`;
+  перехват `window/document.addEventListener` (слушатели не добавляются в реальный
+  DOM) → ручной вызов `fireWindow/fireDocument`;
+- перед каждым тестом `vi.resetModules()` + динамический импорт — свежий
+  module-level стейт (`started`, таймеры, refs).
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/composables/useAutoSync.test.ts` | **34 passed** |
+| `npm run test` | **365 passed (19 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 247 warnings, exit 0 — зелёный |
+
+`eslint` по `useAutoSync.test.ts` — 0 ошибок, 0 предупреждений.
+
+### Наблюдения по исходнику (не исправлялись, Track 1 — только тесты)
+
+1. **`applyAutoSyncInterval` молча глотает ошибку `getSetting`** — `catch {}` без
+   логирования, затем fallback 60 с. `startAutoSync`'s `.catch(...)` при этом
+   недостижим для ошибки настройки (но может сработать при другом throw).
+   Тест изначально ожидал `console.warn` — упал; ожидание исправлено под факт.
+2. **`startAutoSync` зовёт `refreshPending()` без `.catch`** — если `countUnsynced`
+   отклонится, получим unhandled rejection.
+3. **`onChange`-колбэк сам не ловит reject от `switchUserDatabase`** — в
+   `pocketbase.ts` он обёрнут в `.catch`, а здесь — нет; при ошибке switch
+   последующий `runSync` не выполнится, промис отклоняется.
+4. **`runSync` в `finally` делает `await refreshPending()`**: если `countUnsynced`
+   отклонится, `runSync` отклонится даже при успешном `syncAll` (и `lastError`
+   останется успешным). Не тестировалось.
+5. **Нет `stopAutoSync`/cleanup**: слушатели и таймеры живут весь модуль; повторный
+   `startAutoSync` — no-op. Для SPA-приложения это ок, но утечка при HMR/тестах.
+6. **`autoSync` читает `navigator.onLine`, а не экспортируемый `online` ref** —
+   при ручном изменении ref они могут разойтись (в тестах задавались согласованно).
+7. В `runSync` остался `catch (e: any)` — это не входило в Track 1 (только новые
+   тесты), но при следующем Type Safety-проходе стоит заменить на `unknown`.
