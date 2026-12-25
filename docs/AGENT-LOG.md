@@ -1017,3 +1017,75 @@ composables) в этой сессии не начинались.** Продол�
    при ручном изменении ref они могут разойтись (в тестах задавались согласованно).
 7. В `runSync` остался `catch (e: any)` — это не входило в Track 1 (только новые
    тесты), но при следующем Type Safety-проходе стоит заменить на `unknown`.
+
+---
+
+## Batch 4, Трек 1, часть 2 — `src/composables/useCableBatch.test.ts`
+
+- **Прочитано:** `src/composables/useCableBatch.ts` (321 строка целиком),
+  `MAX_CORES_PER_PAIR` (`src/utils/cableAccounting.ts`), использование в
+  `src/views/CableDetailView.vue`.
+- **Тестов:** 39 (новый файл `src/composables/useCableBatch.test.ts`)
+- **Коммит:** новый `*.test.ts` + отчёт — разрешён хуком (см. ниже)
+- **Ветка:** `chore/ai-setup`
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (39 тестов)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Начальное состояние и `openBatchCreate` | 4 | начальные refs/computed; `core_number_start` = последний `core_number` + 1; сброс полей/пар; `closeCoreForm`; пустой список → 1; нечисловой последний номер → 1 |
+| `reloadFromPlintPairs` / `reloadToPlintPairs` | 5 | загрузка и сортировка по `pair_number` (без номера → 0); пустой plint очищает список без запроса; запрос `where('plint').equals(id)`; reject из БД пробрасывается |
+| Watcher-ы plint → пары | 3 | первое заполнение `from_plint` не сбрасывает `from_start/from_end`; повторная смена сбрасывает диапазон и грузит новые; `to_plint` — сортировка и сброс `to_start/to_end` |
+| `buildBatchPlan`: пустые данные и диапазон «От» | 6 | нет `from_plint`; пустой `fromPlintPairs`; нет пар в диапазоне; без `to_plint` — слоты с пропуском free=0; все заполнены → общая ошибка; реактивность `batchPlan/batchCount` при смене диапазона |
+| `buildBatchPlan`: одна цель «К» | 5 | пара «К» не найдена; все выбранные «От» заполнены; цель заполнена; суммарно слотов больше, чем у цели; успех с несколькими парами «От» и пропуском free=0 |
+| `buildBatchPlan`: диапазон «К» и пересечение | 3 | длины диапазонов не совпадают; совпадают — `count = min(free От, free К)` с пропуском нулей; один плинт с пересечением пар → ошибка |
+| `submitBatch` | 7 | без `from_plint` → alert; ошибка плана → alert; пустой план без ошибки → alert «Нет свободных контактов…»; успех (`batchSaving` во время save, нумерация жил подряд, record/payload, `showBatchForm=false`, `reload`); успех с целью «К» (`to_pair`); ошибка `saveBatchCreates` (форма открыта, reload нет); ошибка `reload` после save |
+| `fillLegacyPairs` | 6 | нет legacy-пар — confirm/БД не вызываются; отмена confirm — вопрос с количеством, ничего не сохраняется; успех (`legacyFilling` во время save, нумерация с max+1, record/payload, reload); пустой список жил → с 1; ошибка save; ошибка reload после save |
+
+Итого **39 тестов**. Тест «без to_plint» сравнивает `fromPair` с
+`api.fromPlintPairs.value[0]` (Vue ref возвращает reactive proxy — исходный объект
+и proxy не `toBe`); это различие обнаружилось при первом прогоне и было исправлено
+только в тесте.
+
+### Моки
+
+- `vi.mock('@/db')` — `db.pairs.where('plint').equals(id).toArray()` через
+  `vi.hoisted` (Map `pairsByPlint`), с возможностью отдать reject;
+- `vi.mock('@/utils/outbox')` — `saveBatchCreates` (resolve/reject/deferred);
+- `vi.mock('@/utils/id')` — `generatePbId` с задаваемыми id;
+- `MAX_CORES_PER_PAIR` — настоящая константа;
+- Vue `ref/computed/watch` — настоящие (проверяется реактивность);
+- `confirm`/`alert` — `vi.stubGlobal`; `Date` — fake timers с фиксированным временем;
+- `beforeEach` сбрасывает Map и все mock-очереди.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/composables/useCableBatch.test.ts` | **39 passed** |
+| `npm run test` | **404 passed (20 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 247 warnings, exit 0 — зелёный |
+
+`eslint` по `useCableBatch.test.ts` — 0 ошибок, 0 предупреждений.
+Первый прогон дал 2 падения (reactive proxy identity и ошибка в helper номера
+пары «К») — оба исправлены только в тесте, повторный прогон зелёный.
+
+### Наблюдения по исходнику (не исправлялись, Track 1 — только тесты)
+
+1. **`submitBatch` и `fillLegacyPairs` не проверяют `batchSaving`/`legacyFilling`**
+   на входе: повторный клик во время ожидания `saveBatchCreates` может запустить
+   второй параллельный pack. Флаг выставляется после проверок и в тестах одиночный.
+2. **`openBatchCreate` берёт `getCores()[last]` как «последнюю» жилу** — если массив
+   не отсортирован по `core_number`, `core_number_start` может совпасть с уже
+   существующим номером. В тестах порядок был отсортирован.
+3. **Watcher-ы `plint` не отменяют устаревшие запросы**: при быстрой смене плинта
+   более медленный прошлый `reloadFromPlintPairs` может перезаписать список.
+4. **Watcher-ы не имеют stop/cleanup** — при уничтожении компонента их нужно
+   останавливать (в composable не возвращается stop-хэндл).
+5. **В `submitBatch`/`fillLegacyPairs` остался `catch (e: any)`** — Track 1 не
+   разрешал менять исходник; кандидат на будущий Type Safety-проход.
+6. `buildBatchPlan` для одной цели «К» делает несколько вызовов `deps.pairFreeSlots`
+   для одной пары (фильтр `free>0`, затем sum, затем в конец) — зависимость должна
+   быть чистой/дешёвой; в тестах это не ломало.
