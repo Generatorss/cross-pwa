@@ -1157,3 +1157,67 @@ composables) в этой сессии не начинались.** Продол�
    сохранены, повторное сохранение из формы невозможно. Поведение закреплено тестом.
 6. **`submit`/`openEdit` содержат `catch (e: any)` и `core: any`** — исходник не
    менялся; кандидаты на будущий Type Safety-проход.
+
+---
+
+## Batch 4, Трек 1, часть 4 — `src/composables/useCableData.test.ts`
+
+- **Прочитано:** `src/composables/useCableData.ts` (85 строк целиком),
+  `countPairLoads` (`src/utils/cableAccounting.ts`), `resolvePairLabel`
+  (`src/utils/cableLabels.ts`), использование в `CableDetailView.vue`.
+- **Тестов:** 22 (новый файл `src/composables/useCableData.test.ts`)
+- **Коммит:** новый `*.test.ts` + отчёт — хук пропускает
+- **Ветка:** `chore/ai-setup`
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (22 теста)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Начальное состояние и `objectName` | 4 | пустые refs/Map/Set; `pairFreeSlots('unknown') === MAX`; `objectName`: найденный name, неизвестный id → id, объект без name → id, пустой id → «—» |
+| `load` — успешная загрузка | 5 | заполняет `cable/objects/cores/allCores`; сортировка `cores` по `core_number` (1, 2, '10'); `pairLabels` только по `cores` текущего кабеля (не по чужому `allCores`), дедупликация id; аргументы `db.cables.get`, `where('cable').equals('cable-1')`; cable `null` — остальное грузится; `editingId` есть и core существует → refs не меняются; core не найден → `editingId=null`, `showForm=false`; `editingId=null` → `db.cores.get` не вызывается |
+| `load` — ошибки | 6 | reject `db.cables.get`, `objects.toArray`, запроса cores текущего кабеля (`where/equals/toArray`), `db.cores.toArray` (allCores), `db.cores.get` для editingId, `resolvePairLabel` — все пробрасываются; после частичных ошибок проверяются уже установленные refs и что следующие шаги не запускались |
+| `pairLoads` / `allPairLoads` / `fullPairs` / `pairFreeSlots` | 5 | `pairLoads` исключает editingId, `allPairLoads` — нет; реактивный пересчёт при смене editingId; `fullPairs` — пары с `pairLoads >= MAX` (включая > MAX) и реакция на editingId; `pairFreeSlots` — 0 для заполненных/переполненных, остаток для неполных, MAX для неизвестной; одинаковые `from_pair`/`to_pair` в одной жиле считаются один раз, жила без пар не считается |
+| `legacyCompanions` | 2 | выбирает только жилы с непустыми `from_pair`/`to_pair` и `allPairLoads === 1` на обоих концах; реактивно от пустого к заполненному; не зависит от `editingId` (использует `allPairLoads`) |
+
+### Моки
+
+- `vi.mock('@/db')` — `cables.get`, `objects.toArray`, `cores.where('cable').equals(id).toArray()`,
+  `cores.toArray()`, `cores.get(id)` (через `vi.hoisted` и `Map`-независимые `vi.fn`);
+- `vi.mock('@/utils/cableLabels')` — `resolvePairLabel`;
+- `countPairLoads`/`MAX_CORES_PER_PAIR` — настоящие; Vue `ref/computed` — настоящие;
+- `beforeEach` сбрасывает все моки; `setupLoad` собирает данные и вызывает `api.load()`.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/composables/useCableData.test.ts` | **22 passed** |
+| `npm run test` | **452 passed (22 файла)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 247 warnings, exit 0 — зелёный |
+
+`eslint` по `useCableData.test.ts` — 0 ошибок, 0 предупреждений. Первый прогон
+тестов был зелёным, правок в исходнике не было.
+
+### Наблюдения по исходнику (не исправлялись, Track 1 — только тесты)
+
+1. **`load()` не атомарен.** При ошибке на середине уже изменённые refs остаются:
+   например, при reject `objects.toArray` `cable.value` уже установлен; при reject
+   `resolvePairLabel` уже заполнены `cores/allCores`, а `pairLabels` — старая/пустая
+   (присваивание происходит только после цикла). Отдельного try/catch нет — ошибка
+   пробрасывается.
+2. **`resolvePairLabel` вызывается последовательно (`for … await`)** для каждого
+   уникального id пары — при большом кабеле это N последовательных запросов вместо
+   `Promise.all`.
+3. **Нет отмены/защиты от гонки `load()`:** при двух параллельных вызовах более
+   старый ответ может перезаписать новые refs.
+4. **`legacyCompanions` использует `allPairLoads` (все кабели), а `cores` — только
+   текущий кабель.** Если пара уже имеет жилы в другом кабеле, companion текущего
+   кабеля не попадёт в список — вероятно, намеренно, но стоит подтвердить.
+5. **`fullPairs`/`pairLoads` исключают редактируемую жилу** — во время
+   редактирования её пара может перестать выглядеть заполненной; это скорее
+   намеренно (чтобы форма не блокировала саму себя).
+6. **`cable = undefined` при «не найден»**. `db.cables.get` возвращает `undefined`
+   (Dexie), в тесте использован `null`; refs `any` не мешает. Типизация
+   `cable/objects/cores/allCores` осталась `any` — кандидат на Type Safety.
