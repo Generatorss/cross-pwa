@@ -1,6 +1,83 @@
 import { db } from '@/db'
 import { boxShortLabel, firstFilled } from './labels'
 
+export interface ObjectRecord {
+  id: string
+  name: string
+}
+
+export interface CabinetRecord {
+  id: string
+  object: string
+  name: string
+}
+
+export interface RackRecord {
+  id: string
+  cabinet: string
+  name?: string
+  number?: string | number
+  position?: string | number
+}
+
+export interface BoxRecord {
+  id: string
+  rack: string
+  number: string | number
+  name?: string
+}
+
+export interface PlintRecord {
+  id: string
+  box: string
+  number: string
+}
+
+export interface PairRecord {
+  id: string
+  plint: string
+  pair_number?: number | string
+}
+
+export interface CrossConnectionRecord {
+  id: string
+  from_pair?: string
+  to_pair?: string
+  wire?: string
+  to_equipment?: string
+  to_cable?: string
+  line_name?: string
+  fault?: string
+}
+
+export interface LineRecord {
+  id: string
+  name?: string
+}
+
+export interface FaultTypeRecord {
+  id: string
+  name?: string
+}
+
+export interface EquipmentRecord {
+  id: string
+  name?: string
+  label?: string
+}
+
+export interface CableRecord {
+  id: string
+  name?: string
+}
+
+interface JournalCaches {
+  lines: Map<string, string>
+  faultTypes: Map<string, string>
+  equipment: Map<string, string>
+  cables: Map<string, string>
+}
+
 export interface JournalPairRow {
   pairNumber: number
   name: string
@@ -12,10 +89,10 @@ export interface JournalPairRow {
 }
 
 export interface JournalBoxData {
-  box: any
-  rack: any
-  cabinet: any
-  object: any
+  box: BoxRecord
+  rack: RackRecord | undefined
+  cabinet: CabinetRecord | null | undefined
+  object: ObjectRecord | null | undefined
   boxLabel: string
   pairCount: number
   rows: JournalPairRow[]
@@ -27,19 +104,19 @@ function fmtPair(n: number): string {
 
 async function pairAddress(pairId: string): Promise<string> {
   if (!pairId) return ''
-  const pair: any = await db.pairs.get(pairId)
+  const pair: PairRecord | undefined = await db.pairs.get(pairId)
   if (!pair) return `?${pairId.slice(-4)}`
   const pairNum = Number(pair.pair_number ?? 0)
-  const plint: any = await db.plints.get(pair.plint)
+  const plint: PlintRecord | undefined = await db.plints.get(pair.plint)
   if (!plint) return fmtPair(pairNum)
-  const box: any = await db.boxes.get(plint.box)
+  const box: BoxRecord | undefined = await db.boxes.get(plint.box)
   if (!box) return fmtPair(pairNum)
-  const rack: any = await db.racks.get(box.rack)
+  const rack: RackRecord | undefined = await db.racks.get(box.rack)
   if (!rack) return fmtPair(pairNum)
   return `${boxShortLabel(rack, box)}-${fmtPair(pairNum)}`
 }
 
-async function loadCaches() {
+async function loadCaches(): Promise<JournalCaches> {
   const [lines, faultTypes, equipment, cables] = await Promise.all([
     db.lines.toArray(),
     db.fault_types.toArray(),
@@ -47,23 +124,29 @@ async function loadCaches() {
     db.cables.toArray(),
   ])
   return {
-    lines: new Map<string, string>(lines.map((x: any) => [x.id, x.name || x.id])),
-    faultTypes: new Map<string, string>(faultTypes.map((x: any) => [x.id, x.name || x.id])),
-    equipment: new Map<string, string>(
-      equipment.map((x: any) => [x.id, x.name || x.label || x.id])
+    lines: new Map<string, string>(
+      lines.map((x: LineRecord): [string, string] => [x.id, x.name || x.id])
     ),
-    cables: new Map<string, string>(cables.map((x: any) => [x.id, x.name || x.id])),
+    faultTypes: new Map<string, string>(
+      faultTypes.map((x: FaultTypeRecord): [string, string] => [x.id, x.name || x.id])
+    ),
+    equipment: new Map<string, string>(
+      equipment.map((x: EquipmentRecord): [string, string] => [x.id, x.name || x.label || x.id])
+    ),
+    cables: new Map<string, string>(
+      cables.map((x: CableRecord): [string, string] => [x.id, x.name || x.id])
+    ),
   }
 }
 
-function ccName(cc: any, cache: any): string {
+function ccName(cc: CrossConnectionRecord | null, cache: JournalCaches): string {
   if (!cc) return ''
   if (cc.fault) return cache.faultTypes.get(cc.fault) || String(cc.fault)
   if (cc.line_name) return cache.lines.get(cc.line_name) || String(cc.line_name)
   return ''
 }
 
-async function ccAddress(cc: any, cache: any): Promise<string> {
+async function ccAddress(cc: CrossConnectionRecord | null, cache: JournalCaches): Promise<string> {
   if (!cc) return ''
   if (cc.to_pair) return await pairAddress(cc.to_pair)
   if (cc.to_equipment) return cache.equipment.get(cc.to_equipment) || String(cc.to_equipment)
@@ -88,18 +171,22 @@ function composeAddress(a: string, b: string): string {
 }
 
 export async function buildBoxData(boxId: string): Promise<JournalBoxData | null> {
-  const box: any = await db.boxes.get(boxId)
+  const box: BoxRecord | undefined = await db.boxes.get(boxId)
   if (!box) return null
 
-  const rack: any = await db.racks.get(box.rack)
-  const cabinet: any = rack ? await db.cabinets.get(rack.cabinet) : null
-  const object: any = cabinet ? await db.objects.get(cabinet.object) : null
+  const rack: RackRecord | undefined = await db.racks.get(box.rack)
+  const cabinet: CabinetRecord | null | undefined = rack
+    ? await db.cabinets.get(rack.cabinet)
+    : null
+  const object: ObjectRecord | null | undefined = cabinet
+    ? await db.objects.get(cabinet.object)
+    : null
 
-  const plints: any[] = await db.plints.where('box').equals(boxId).toArray()
+  const plints: PlintRecord[] = await db.plints.where('box').equals(boxId).toArray()
   plints.sort((a, b) => (parseInt(a.number, 10) || 0) - (parseInt(b.number, 10) || 0))
 
   const plintIds = plints.map((p) => p.id)
-  const pairs: any[] = plintIds.length
+  const pairs: PairRecord[] = plintIds.length
     ? await db.pairs.where('plint').anyOf(plintIds).toArray()
     : []
 
@@ -109,14 +196,19 @@ export async function buildBoxData(boxId: string): Promise<JournalBoxData | null
   }
 
   const pairIds = pairs.map((p) => p.id)
-  const ccs: any[] = pairIds.length
+  const ccs: CrossConnectionRecord[] = pairIds.length
     ? await db.cross_connections.where('from_pair').anyOf(pairIds).toArray()
     : []
 
-  const ccByPair = new Map<string, { A: any; B: any }>()
+  const ccByPair = new Map<
+    string,
+    { A: CrossConnectionRecord | null; B: CrossConnectionRecord | null }
+  >()
   for (const cc of ccs) {
     const key = cc.from_pair
-    const entry = ccByPair.get(key) || { A: null, B: null }
+    if (!key) continue
+    const entry: { A: CrossConnectionRecord | null; B: CrossConnectionRecord | null } =
+      ccByPair.get(key) || { A: null, B: null }
     if (cc.wire === 'A') entry.A = cc
     else if (cc.wire === 'B') entry.B = cc
     ccByPair.set(key, entry)
