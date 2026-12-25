@@ -22,8 +22,12 @@
 - `eslint.config.js`, `tsconfig*.json`, `vite.config.ts`
 - любой существующий `.ts` / `.vue` в `src/`
 
-Запрет обеспечен git-хуком `pre-commit`. Обходить его нельзя.
-`--no-verify` использовать запрещено.
+Запрет обеспечен git-хуком `pre-commit`, расположенным в `.git-hooks/pre-commit`.
+Путь к хукам настраивается автоматически через скрипт `postinstall` в `package.json`
+(`git config core.hooksPath .git-hooks`). При клонировании репозитория достаточно
+выполнить `npm install` — настройка применится сама.
+Обходить его нельзя. `--no-verify` использовать запрещено.
+Человек может временно обойти через `ALLOW_PROTECTED=1 git commit ...`.
 
 ## Разрешено
 
