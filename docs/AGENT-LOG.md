@@ -1459,3 +1459,124 @@ composables) в этой сессии не начинались.** Продол�
    `as Record<string, any>`; `load` доверяет типу результата БД без runtime-проверки.
    Кроме того, `Partial<T>` в `update` допускает `id`/`created`/`updated` в патче —
    `useCrud` их не отфильтровывает. Кандидаты на будущий Type Safety-проход.
+
+---
+
+## Batch 4, Трек 1, часть 8 (финальная) — `src/composables/usePlints.test.ts`
+
+- **Прочитано:** `src/composables/usePlints.ts` (105 строк целиком), использование в
+  `src/views/PlintsView.vue`, контракт `saveBatchCreates`/`saveUpdate`/`saveDelete`
+  (`src/utils/outbox.ts`), правило нумерации `pairs.pair_number` `00–99` по боксу
+  (`docs/PROJECT-RULES.md`), образец моков `src/composables/useCrud.test.ts`.
+- **Тестов:** 50 (новый файл `src/composables/usePlints.test.ts`, 1046 строк)
+- **Коммит:** `test(usePlints): покрыть загрузку, создание, изменение и удаление плинтов`
+- **Ветка:** `chore/ai-setup`
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (50 тестов)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Начальное состояние и API | 4 | пустые `items`/`loading`, зависимости не вызываются до `load`/save; ровно 6 членов API; `items`/`loading` — настоящие Vue ref, `computed` видит `load` и `push`; независимость двух экземпляров |
+| `load` — успешная загрузка | 6 | `db.plints.toArray()`, возврат `undefined`, заполнение `items`; пустой результат; повторный `load` заменяет, а не дополняет; порядок БД без сортировки; `loading=true` во время запроса и `false` после; старые `items` видны, пока новый `load` ждёт ответа |
+| `load` — ошибки | 4 | reject `toArray` пробрасывается, `loading` сбрасывается в `finally`, старые `items` остаются; reject не-Error как есть; восстановление после ошибки; синхронный throw из `toArray` |
+| `create` — плинт и пары | 12 | без существующих плинтов: плинт + 1 пара с `pair_number 0`, точные `record`/payload/`now`/id, `saveBatchCreates(entries, now)`, `record` — тот же объект, порядок save → load; `type` и `pair_count: 2` (метки `number-i`); старт нумерации = `max(pair_number)` плинтов этого бокса + 1, другие боксы игнорируются (проверен `anyOf(['pA','pB'])`); плинты без пар → старт 0; `pair_count` 0/-5 → 1 пара при сохранённом сыром значении; `pair_count` 101 → 100 пар при сохранённом 101; дробный 2.5 → 3 пары; `NaN` → 0 пар; `pair_number` после 99 идёт 100, 101; два последовательных `create` в одном боксе продолжают нумерацию (0,1,2,3); входной объект не мутируется |
+| `create` — ошибки | 7 | reject запроса плинтов бокса; reject `pairs.anyOf`; reject `saveBatchCreates` (store пуст, load нет); reject `load` после сохранения (плинт и пары уже в store, `items` пусты); throw `generatePbId` для плинта; throw `generatePbId` для пары; во время `saveBatchCreates` `loading=false` и `load` не вызван |
+| `update` | 8 | успех: `saveUpdate('plints', id, patch)` ровно с 3 аргументами, затем `load`, возврат `undefined`, `items` обновляются; patch — тот же объект без добавленных полей, пары не запрашиваются; пустой патч и `undefined`-значения; `pair_count` в патче сохраняется, но пары не пересоздаются/не удаляются; reject `saveUpdate`; reject `load` после сохранения (store обновлён, `items` старые); нет оптимистичного обновления, `loading=false` во время saveUpdate; пустой id передаётся как есть |
+| `remove` | 8 | без пар: `pairs.where('plint').equals(id).count()`, `saveDelete('plints', id)`, затем `load`, возврат `undefined`, плинт исчезает; есть пары → ошибка с количеством, saveDelete и load не вызываются; ошибка подсчёта; reject `saveDelete`; reject `load` после удаления (store без плинта, `items` устарели); пустой id; несуществующий id (подсчёт 0 → saveDelete + load); нет оптимистичного удаления, `loading=false` во время saveDelete |
+| Параллельные вызовы | 1 | два `load`: быстрый сбрасывает `loading`, затем устаревший ответ медленного перезаписывает более свежие `items` |
+
+### Моки
+
+- `vi.mock('@/db')` — `db.plints.toArray()`, `db.plints.where('box').equals(box).toArray()`,
+  `db.pairs.where('plint').equals(plintId).toArray()/.count()` и
+  `db.pairs.where('plint').anyOf(ids).toArray()`; хранилище `store.plints`/`store.pairs`
+  в памяти через `vi.hoisted`, выборки фильтруются по полям.
+- `vi.mock('@/utils/outbox')` — `saveBatchCreates` добавляет все записи в store,
+  `saveUpdate` сливает патч в плинт, `saveDelete` удаляет плинт. Так проверяются
+  сценарии «создание → load → items» и «update/remove → load».
+- `vi.mock('@/utils/id')` — `generatePbId` возвращает предсказуемые `id-1`, `id-2`, …
+  (для `create` с N парами: `id-1` — плинт, далее id пар).
+- Vue `ref`/`computed` — настоящие; `Date` — `vi.useFakeTimers({ toFake: ['Date'] })`
+  с `NOW = '2026-01-02T03:04:05.000Z'`, сброс в `afterEach`.
+- `deferred<T>()` — для проверки `loading` и отсутствия оптимистичных изменений;
+  `flushPromises()` — чтобы дождаться асинхронных чтений перед `saveBatchCreates`/
+  `saveDelete`.
+- `beforeEach` сбрасывает все моки и store и заново задаёт реализации по умолчанию.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/composables/usePlints.test.ts` | **50 passed** |
+| `npm run test` | **616 passed (26 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 247 warnings, exit 0 — зелёный |
+
+`eslint` по `usePlints.test.ts` — 0 ошибок, 0 предупреждений. `prettier --check` по
+новому файлу — чистый. Новый файл прошёл тесты с первого прогона; до него через
+`prettier` были исправлены только переносы/отступы в моём тесте, typecheck и lint
+ошибок не дали. `npm run test`, как и в предыдущих частях, в песочнице DSH падает
+до старта с `EPERM` на `spawn` esbuild — запускался с разовым расширением доступа.
+
+### Наблюдения по исходнику (не исправлялись, Track 1 — только тесты)
+
+1. **Гонка параллельных `load()`.** Нет счётчика запросов или отмены: если второй
+   `load()` завершился раньше первого, `loading` станет `false`, пока первый ещё
+   ждёт, а затем устаревший ответ первого перезапишет более свежие `items`.
+   Зафиксировано отдельным тестом.
+2. **`pair_count` в `record`/payload сохраняется сырым, а фактическое число пар
+   клампится/округляется при создании.** `record = { ...data, ... }` и payload берут
+   `data.pair_count` как есть, а цикл использует `Math.max(1, Math.min(100, data.pair_count))`.
+   Факты (закреплены тестами): `0` и `-5` → 1 пара, но в записи `0`/`-5`; `101` → 100 пар,
+   в записи `101`; `2.5` → 3 пары (цикл `i < 2.5`), в записи `2.5`; `NaN` → 0 пар
+   (`Math.max(1, NaN) = NaN`), в записи `NaN`. Явная проверка целочисленности и
+   валидация диапазона отсутствуют.
+3. **`pair_number` не ограничен диапазоном `00–99`.** По `docs/PROJECT-RULES.md`
+   `pair_number` сквозной по боксу `00–99`, но код берёт `max(pair_number) + 1` без
+   верхней границы. При существующем максимуме 99 создаются пары с номерами 100 и 101
+   (закреплено тестом). При `pair_count` до 100 на плинт и нескольких плинтах в боксе
+   диапазон превышается штатно.
+4. **Параллельные `create` в одном боксе могут получить одинаковые `pair_number`.**
+   Чтение `max(pair_number)` и `saveBatchCreates` — разные операции; транзакция
+   начинается только в `saveBatchCreates`. Два одновременных `create` для одного
+   `box` могут прочитать один и тот же максимум и сгенерировать пересекающиеся
+   диапазоны. Тестом не проверялось (нужен контроль порядка асинхронных чтений).
+5. **`Math.max(...existingPairs.map((p) => p.pair_number))` не защищён от
+   нечислового/отсутствующего `pair_number`.** `undefined` или нечисловая строка даст
+   `NaN`, и тогда все новые пары получат `pair_number: NaN`. Тестом не проверялось.
+6. **`update` с `pair_count` не пересоздаёт и не удаляет пары.** Патч с `pair_count: 5`
+   сохраняет новое значение поля, но фактические пары остаются прежними (закреплено тестом).
+   `PlintsView.vue` блокирует поле при редактировании (`:disabled="!!editingId"`), однако
+   API композабла (`Partial<PlintInput>`) это значение принимает.
+7. **Сохранение уже произошло, но `load` упал — промис отклоняется, а `items` устарели.**
+   `create`/`update`/`remove` не откатывают `saveBatchCreates`/`saveUpdate`/`saveDelete`:
+   при reject `load` после успешного сохранения вызывающий получает ошибку, хотя
+   изменения уже в store; `create` не возвращает record, `items` остаются старыми
+   (у `remove` удалённый плинт всё ещё виден). Зафиксировано тестами.
+8. **`loading` отражает только `load`, а не сохранение.** Во время `saveBatchCreates`,
+   `saveUpdate`, `saveDelete` `loading` остаётся `false`, отдельного saving-флага нет.
+   Зафиксировано тестами.
+9. **Нет проверки существования плинта в `update`/`remove` и валидации `box`/`number`.**
+   Несуществующий/пустой `id` уходит в `saveUpdate`/`saveDelete` (у `remove` сначала
+   считается 0 пар), после чего вызывается `load`. Пустой `number` даст метки пар
+   вида `-0`; уникальность номера плинта в боксе не проверяется. Тестами не
+   покрывалось (такой логики в исходнике нет).
+10. **Type Safety.** В исходнике остались `as PlintRecord[]`, `as Record<string, any>`
+    (в `update`), `entries` использует `Record<string, any>`; runtime-валидации данных
+    из БД нет. Кандидаты на будущий Type Safety-проход.
+
+---
+
+## Итог массового покрытия тестами (Batch 4, Трек 1)
+
+- **Файлов тестов:** 26, **тестов:** 616 (после части 8).
+- **Покрыты все 9 composables:** `useAuth`, `useAutoSync`, `useCableBatch`,
+  `useCableCoreForm`, `useCableData`, `useCableRows`, `useCross`, `useCrud`, `usePlints`.
+- **Последняя задача:** часть 8 — `src/composables/usePlints.test.ts`, 50 тестов,
+  коммит `test(usePlints): покрыть загрузку, создание, изменение и удаление плинтов`;
+  статус: закрыта.
+- **Самопроверка после части 8:** `npm run test` — 616 passed (26 файлов),
+  `npm run typecheck` — 0 ошибок, `npm run lint` — 0 errors / 247 warnings.
+- Тесты по плану массового покрытия завершены; дальнейшие задачи — только по
+  отдельному указанию. Push и CI не выполнялись.
