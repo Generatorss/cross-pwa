@@ -1372,3 +1372,90 @@ composables) в этой сессии не начинались.** Продол�
 8. **Время в `createBoth` вычисляется двумя вызовами `new Date().toISOString()`**
    (внутри каждого `createOne`), поэтому `created`/`updated` записей A и B не гарантированно
    совпадают с точностью до миллисекунды. Тест с фиксированными часами этого не выявляет.
+
+---
+
+## Batch 4, Трек 1, часть 7 — `src/composables/useCrud.test.ts`
+
+- **Прочитано:** `src/composables/useCrud.ts` (44 строки целиком), использования в
+  `FaultTypesView.vue`, `ObjectsView.vue`, `BoxesView.vue` (поиском найдены также
+  `CabinetsView.vue`, `LinesView.vue`, `RacksView.vue`), `saveCreate`/`saveUpdate`/`saveDelete`
+  (`src/utils/outbox.ts`), `generatePbId` (`src/utils/id.ts`), образцы моков
+  `src/composables/useCableData.test.ts` и `src/composables/useCableRows.test.ts`.
+- **Тестов:** 44 (новый файл `src/composables/useCrud.test.ts`, 798 строк)
+- **Коммит:** `test(useCrud): покрыть загрузку, создание, изменение и удаление записей`
+- **Ветка:** `chore/ai-setup`
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (44 теста)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Начальное состояние и API | 5 | пустые `items`/`loading`, зависимости не вызываются до `load`/save; ровно 6 членов API; `items`/`loading` — настоящие Vue ref, `computed` видит `load` и `push`; независимость двух экземпляров; `collection` — обычная строка, замена переменной после создания не меняет выборку |
+| `load` — успешная загрузка | 7 | `db.table(collection).toArray()` с точным аргументом, возврат `undefined`; пустой результат; повторный `load` заменяет, а не дополняет; порядок БД без сортировки; две разные коллекции каждая получает только свои записи; `loading=true` во время запроса и `false` после; старые `items` видны, пока новый `load` ждёт ответа |
+| `load` — ошибки | 5 | reject `toArray` пробрасывается, `loading` сбрасывается в `finally`, старые `items` остаются; reject не-Error как есть; восстановление после ошибки; синхронный throw из `db.table`; синхронный throw из `toArray` |
+| `create` | 10 | точные `record`/payload/`now`/id и `saveCreate(collection, record, payload, now)`; `record` — тот же объект, что ушёл в `saveCreate`; payload без `created`/`updated`; порядок `saveCreate` → `load`; `items` обновлён; пустые строки/`null`/`undefined` не нормализуются; вход не мутируется; пустой `data` → только id/created/updated; `created`/`updated` из `data` перезаписываются в record, но сохраняются в payload; reject `saveCreate` → `load` нет; reject `load` после сохранения → запись уже в store; throw `generatePbId` → ничего не вызвано; два `create` подряд → id-1/id-2; во время `saveCreate` `loading=false` и `load` не вызван |
+| `update` | 9 | успех: `saveUpdate(collection, id, patch)` (ровно 3 аргумента, без `now`), затем `load`, возврат `undefined`, `items` обновляются; patch передаётся тем же объектом без добавленных полей; пустой патч и `undefined`-значения; несуществующий id; reject `saveUpdate` → `load` нет; reject `load` после сохранения → store обновлён, `items` старые; во время `saveUpdate` нет оптимистичного обновления и `loading=false`; пустой id передаётся как есть; два `update` подряд с reload после каждого |
+| `remove` | 7 | успех: `saveDelete(collection, id)`, затем `load`, возврат `undefined`, запись исчезает; порядок `saveDelete` → `load`; reject `saveDelete` → `load` нет; reject `load` после удаления → store без записи, `items` устарели; пустой id; несуществующий id всё равно вызывает saveDelete и reload; во время `saveDelete` нет оптимистичного удаления и `loading=false` |
+| Параллельные вызовы | 1 | два `load`: быстрый сбрасывает `loading`, затем устаревший ответ медленного перезаписывает более свежие `items` |
+
+### Моки
+
+- `vi.mock('@/db')` — `db.table(collection)` возвращает `{ toArray: () => toArray(collection) }`;
+  хранилище `store.rowsByCollection` в памяти через `vi.hoisted`.
+- `vi.mock('@/utils/outbox')` — `saveCreate`/`saveUpdate`/`saveDelete` по умолчанию
+  работают с тем же in-memory store: create добавляет запись, update сливает патч,
+  delete фильтрует по id. Поэтому сценарии «сохранение → load → items» проверяются целиком.
+- `vi.mock('@/utils/id')` — `generatePbId` возвращает предсказуемые `id-1`, `id-2`, …
+- Vue `ref`/`computed` — настоящие; `Date` — `vi.useFakeTimers({ toFake: ['Date'] })`
+  с фиксированным `NOW = '2026-01-02T03:04:05.000Z'`, сброс в `afterEach`.
+- `beforeEach` сбрасывает все моки и in-memory store и заново задаёт реализации по умолчанию.
+- Мок `@/api/pocketbase` не нужен: `useCrud` его не импортирует, а `@/utils/outbox` замокан.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/composables/useCrud.test.ts` | **44 passed** |
+| `npm run test` | **566 passed (25 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 247 warnings, exit 0 — зелёный |
+
+`eslint` по `useCrud.test.ts` — 0 ошибок, 0 предупреждений. `prettier --check` по
+новому файлу — чистый. Новый файл прошёл тесты с первого прогона; до него через
+`prettier` были исправлены только отступы/переносы в моём тесте, typecheck и lint
+ошибок не дали. `npm run test`, как и в предыдущих частях, в песочнице DSH падает
+до старта с `EPERM` на `spawn` esbuild — запускался с разовым расширением доступа.
+
+### Наблюдения по исходнику (не исправлялись, Track 1 — только тесты)
+
+1. **Гонка параллельных `load()`.** Нет счётчика запросов или отмены: если второй
+   `load()` завершился раньше первого, `loading` станет `false`, пока первый ещё
+   ждёт, а затем устаревший ответ первого перезапишет более свежие `items`.
+   Зафиксировано отдельным тестом.
+2. **`collection` не реактивна.** Это строка, захваченная замыканием при вызове
+   `useCrud`. Замена переменной после создания не меняет таблицу для последующих
+   `load`/save, нет метода смены коллекции. Зафиксировано тестом.
+3. **`created`/`updated` из `data` расходятся между локальной записью и payload.**
+   `create` строит record как `{ ...data, id, created: now, updated: now }`, а payload —
+   `{ ...data, id }`. Если `T` содержит `created`/`updated` и вызывающий передал их в
+   `data`, локально они перезапишутся на `now`, а в payload уйдут переданные значения.
+   Зафиксировано тестом (фактическое поведение).
+4. **Сохранение уже произошло, но `load` упал — промис отклоняется, а `items` устарели.**
+   `create`/`update`/`remove` не откатывают `save*` и не обновляют `items` локально:
+   при reject `load` после успешного сохранения вызывающий получает ошибку, хотя
+   запись уже в store; `create` не возвращает record, `items` остаются старыми
+   (у `remove` удалённая запись всё ещё видна). Зафиксировано тестами.
+5. **`loading` отражает только `load`, а не сохранение.** Во время `saveCreate`,
+   `saveUpdate`, `saveDelete` `loading` остаётся `false` и отдельного saving-флага нет;
+   UI не может отличить идущее сохранение от простоя. Зафиксировано тестами.
+6. **`create` не нормализует и не валидирует `data`.** Пустые строки, `null` и
+   `undefined` сохраняются как есть; обязательных полей (кроме `id` в типе) нет.
+   Валидация — на стороне представлений. Зафиксировано тестом.
+7. **`update`/`remove` не проверяют существование записи** — несуществующий и пустой
+   `id` всё равно уходят в `saveUpdate`/`saveDelete`, после чего вызывается `load`.
+   `update` также не делает оптимистичного обновления `items`. Зафиксировано тестами.
+8. **Type Safety.** В исходнике остались приведения `as unknown as T`, `as T[]`,
+   `as Record<string, any>`; `load` доверяет типу результата БД без runtime-проверки.
+   Кроме того, `Partial<T>` в `update` допускает `id`/`created`/`updated` в патче —
+   `useCrud` их не отфильтровывает. Кандидаты на будущий Type Safety-проход.
