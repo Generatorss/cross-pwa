@@ -867,3 +867,86 @@ switchUserDatabase(pb.authStore.model?.id || null).catch(...)
 не использовал.
 
 **По правилу 4 остановился: Трек 3 (Type Safety) и Трек 1 (Batch 4 — новые тесты
+composables) в этой сессии не начинались.** Продолжать их после коммита человека.
+
+---
+
+## Batch 4, Трек 3 (Type Safety) — шаг 2: `src/utils/templates.ts`
+
+- **Прочитано:** `src/utils/templates.ts` (397 строк целиком), типы PocketBase SDK
+  (`FileService.getUrl`, `RecordService.getFullList/create/update`, `RecordModel`).
+- **Изменён только** `src/utils/templates.ts`. Тестовые файлы не менялись.
+- **Коммит:** не создан — pre-commit-хук отклонил (см. ниже).
+
+### Что сделано
+
+Все `any` в `templates.ts` заменены (проверка `\bany\b` — 0 вхождений; также нет
+`as any` и `as unknown`):
+
+1. **Типизированные ответы PocketBase.** Вместо casts `as unknown as TemplateRecord`
+   теперь generic `pb.collection<TemplateRecord>(COLLECTION)`:
+   - `syncTemplatesFromServer`: `getFullList({ sort: '-updated' })` → `TemplateRecord[]`,
+     `const rec = item` (убран cast);
+   - `uploadTemplate`: `pb.collection<TemplateRecord>(COLLECTION).create(form)` →
+     `TemplateRecord` (убран cast);
+   - `setActiveTemplate`: `getFullList({ filter: ... })` → `TemplateRecord[]`,
+     `item.is_default` без cast.
+2. **`pb.files.getUrl(source, ...)` без `as any`** в обоих местах
+   (`readTemplateFileBuffer`, обычный и token-запрос) — typecheck принимает
+   `source: TemplateRecord & { collectionId?, collectionName? }` напрямую.
+3. **`catch (e: any)` → `catch (e: unknown)`** с двумя helper-функциями:
+   - `getErrorStatus(error: unknown): number | undefined` — проверяет
+     `typeof error === 'object' && error !== null && 'status' in error` и
+     `typeof status === 'number'`;
+   - `describeError(error: unknown): string` — `Error.message`, строковый
+     `message` из объекта или `String(error)`.
+   Поведение сохранено: при `status === 404` ошибка проглатывается и локальная
+   запись удаляется; при другом статусе бросается
+   `Сервер не удалил шаблон: <message>` с `{ cause: e }`.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/utils/templates.test.ts` | **59 passed** |
+| `npm run test` | **331 passed (18 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, **247 warnings** (было 250 — −3 за счёт убранных `any`), exit 0 — зелёный |
+
+### Статус коммита: ЗАБЛОКИРОВАН pre-commit-хуком → СТОП
+
+Попытка штатного коммита
+`refactor(templates): заменить any на строгие типы PocketBase и TemplateRecord`
+отклонена:
+
+```
+ОТКЛОНЕНО: агенту разрешены только новые *.test.ts и docs/AGENT-LOG.md
+Запрещённые пути:
+  - src/utils/templates.ts
+```
+
+Коммит не создан. `src/utils/templates.ts` и этот лог оставлены в индексе.
+Нужен `ALLOW_PROTECTED=1 git commit ...` от человека; агент
+`--no-verify`/`ALLOW_PROTECTED=1` не использовал.
+
+**Остановился на шаге 2 Трека 3:** Трек 1 (Batch 4 — новые тесты composables)
+не начинался — продолжать после коммита человека.
+
+### Примечание: восстановленные части лога
+
+В закоммиченной версии `docs/AGENT-LOG.md` (коммит `edf48ec` удалил одну строку)
+последняя фраза отчёта Трека 2 была оборвана на полуслове, а отчёт шага 1
+(`journalData.ts`) отсутствовал. Я восстановил оборванную строку и кратко
+повторяю пропавший отчёт шага 1:
+
+- **Коммит:** `3d33c50` — `refactor(journalData): заменить any на типы записей БД`;
+  изменён только `src/utils/journalData.ts`.
+- Добавлены интерфейсы `ObjectRecord`, `CabinetRecord`, `RackRecord`, `BoxRecord`,
+  `PlintRecord`, `PairRecord`, `CrossConnectionRecord`, `LineRecord`,
+  `FaultTypeRecord`, `EquipmentRecord`, `CableRecord` + `JournalCaches`; все `any`
+  в файле заменены; `JournalBoxData` поля типизированы.
+- Добавлен guard `if (!cc.from_pair) continue` при заполнении `ccByPair`.
+- Проверки: `journalData.test.ts` — 32 passed; `npm run test` — 331 passed
+  (18 файлов); `npm run typecheck` — 0 ошибок; `npm run lint` — 0 errors,
+  250 warnings (↓25).
+- Коммит был отклонён хуком и затем закоммичен человеком с `ALLOW_PROTECTED=1`.

@@ -27,16 +27,35 @@ function withCollection<T extends { collectionId?: string; collectionName?: stri
   return { ...record, collectionName: COLLECTION }
 }
 
+function getErrorStatus(error: unknown): number | undefined {
+  if (typeof error === 'object' && error !== null && 'status' in error) {
+    const status = error.status
+    return typeof status === 'number' ? status : undefined
+  }
+  return undefined
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message || String(error)
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = error.message
+    if (typeof message === 'string' && message) return message
+  }
+  return String(error)
+}
+
 async function syncTemplatesFromServer(rethrow = false): Promise<void> {
   try {
-    const items = await pb.collection(COLLECTION).getFullList({ sort: '-updated' })
+    const items = await pb
+      .collection<TemplateRecord>(COLLECTION)
+      .getFullList({ sort: '-updated' })
     const now = new Date().toISOString()
     await db.transaction('rw', db.templates, async () => {
       const previous = await db.templates.toArray()
       const byId = new Map(previous.map((row) => [row.id, row]))
       await db.templates.clear()
       for (const item of items) {
-        const rec = item as unknown as TemplateRecord
+        const rec = item
         const prev = byId.get(rec.id)
         const unchanged = prev && prev.file === rec.file && prev.updated === rec.updated
         await db.templates.put({
@@ -116,12 +135,12 @@ export async function readTemplateFileBuffer(
   if (pbUrlMissing) return null
 
   const source = withCollection({ ...record, ...local, id: record.id })
-  let buffer = await fetchXlsx(pb.files.getUrl(source as any, record.file))
+  let buffer = await fetchXlsx(pb.files.getUrl(source, record.file))
 
   if (!buffer) {
     try {
       const token = await pb.files.getToken()
-      buffer = await fetchXlsx(pb.files.getUrl(source as any, record.file, { token }))
+      buffer = await fetchXlsx(pb.files.getUrl(source, record.file, { token }))
     } catch {
       /* защищённые файлы недоступны без токена — остаёмся без шаблона */
     }
@@ -181,7 +200,7 @@ export async function uploadTemplate(
   form.append('file', file)
   form.append('is_default', 'false')
   form.append('updated', new Date().toISOString())
-  const created = (await pb.collection(COLLECTION).create(form)) as unknown as TemplateRecord
+  const created = await pb.collection<TemplateRecord>(COLLECTION).create(form)
 
   const buffer = await file.arrayBuffer()
   await db.templates.put({
@@ -222,10 +241,10 @@ export async function setActiveTemplate(id: string, type: TemplateType): Promise
   if (pbUrlMissing) return
   try {
     const serverList = await pb
-      .collection(COLLECTION)
+      .collection<TemplateRecord>(COLLECTION)
       .getFullList({ filter: `type = "${type}"` })
     for (const item of serverList) {
-      if ((item as unknown as TemplateRecord).is_default) {
+      if (item.is_default) {
         await pb.collection(COLLECTION).update(item.id, { is_default: false })
       }
     }
@@ -250,10 +269,10 @@ export async function deleteTemplate(id: string): Promise<void> {
   // Сначала сервер: иначе через 30 секунд кэш вернёт удалённую запись обратно.
   try {
     await pb.collection(COLLECTION).delete(id)
-  } catch (e: any) {
-    if (e?.status !== 404) {
+  } catch (e: unknown) {
+    if (getErrorStatus(e) !== 404) {
       // Добавляем { cause: e }, чтобы удовлетворить правилу preserve-caught-error
-      throw new Error(`Сервер не удалил шаблон: ${e?.message || e}`, { cause: e })
+      throw new Error(`Сервер не удалил шаблон: ${describeError(e)}`, { cause: e })
     }
     // 404 — на сервере записи уже нет, просто чистим локальную копию.
   }
