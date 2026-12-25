@@ -1089,3 +1089,71 @@ composables) в этой сессии не начинались.** Продол�
 6. `buildBatchPlan` для одной цели «К» делает несколько вызовов `deps.pairFreeSlots`
    для одной пары (фильтр `free>0`, затем sum, затем в конец) — зависимость должна
    быть чистой/дешёвой; в тестах это не ломало.
+
+---
+
+## Batch 4, Трек 1, часть 3 — `src/composables/useCableCoreForm.test.ts`
+
+- **Прочитано:** `src/composables/useCableCoreForm.ts` (188 строк целиком),
+  `CableDetailView.vue` (использование), `MAX_CORES_PER_PAIR`.
+- **Тестов:** 26 (новый файл `src/composables/useCableCoreForm.test.ts`)
+- **Коммит:** новый `*.test.ts` + отчёт — хук пропускает
+- **Ветка:** `chore/ai-setup`
+- **CI:** не проверен (push не выполнялся)
+
+### Что покрыто (26 тестов)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Начальное состояние и watchers локаций | 4 | начальные refs (`showForm`, `editingId`, `editingRowKey`, `formId`, `coreFormEl`, `form`, `saving`, локации); immediate-watch вызывает `resolvePairLocation('')` дважды; изменение `from_pair`/`to_pair` обновляет локации; `clearFromPair`/`clearToPair`; `cancelForm` (скрывает форму, чистит `editingId`/`editingRowKey`, не трогает `form`/`formId`) |
+| `openCreate` и `openEdit` | 7 | `openCreate`: `core_number = последний + 1`, `formId++`, сброс полей/пар, `closeBatchForm`, `showForm`; пустой список → 1; нечисловой номер → 1; `openEdit`: поля из core (строка → число), `editingId`, `formId++`, `closeBatchForm`, `showForm`, fallback `to_pair`; отсутствующие `from_pair/to_pair` → `''`; `scrollIntoView` после `nextTick`; `coreFormEl = null` не падает |
+| `submit` — валидация | 4 | `core_number` 0 / -1 / NaN → alert «…положительным числом», `getFullPairs`/save не вызываются; заполненная «От» с подписью `pairLabels`; заполненная «К» с fallback на id; `from_pair === to_pair` → alert про совпадение |
+| `submit` — создание жилы | 3 | успех: `saving=true` во время save, `saveCreate('cores', record, payload, now)` с точными полями, `cancelForm`, `reload`, `saving=false`; пустые `from_pair/to_pair` допустимы даже если `getFullPairs` содержит `''`; пустой `editingId = ''` → создание без `db.cores.get` |
+| `submit` — обновление и fallback | 3 | `db.cores.get(existing)` → `saveUpdate('cores', id, patch, now)`, `saveCreate`/`generatePbId` не вызываются; `editingId` задан, но core не найден (`undefined`) → создание с новым id и полным record/payload; core `null` → тоже fallback-создание |
+| `submit` — ошибки | 5 | reject `db.cores.get`: alert, `saving=false`, форма/`editingId` остаются, reload нет; reject `saveCreate`: alert, форма открыта, reload нет; reject `saveUpdate`: alert, `saving=false`, форма и `editingId` остаются; reject `deps.reload` после успешного save: alert, форма уже закрыта; reject не-Error (`'boom'`) → «Ошибка: boom» |
+
+### Моки
+
+- `vi.mock('@/db')` — `db.cores.get`;
+- `vi.mock('@/utils/outbox')` — `saveCreate`, `saveUpdate`;
+- `vi.mock('@/utils/id')` — `generatePbId`;
+- `vi.mock('@/utils/cableLabels')` — `resolvePairLocation` (по умолчанию
+  `id ? 'loc:'+id : ''`);
+- `MAX_CORES_PER_PAIR` — настоящая константа; Vue `ref/watch/nextTick` — настоящие;
+- `alert` — `vi.stubGlobal`; `Date` — fake timers с фиксированным временем;
+- `coreFormEl` в тесте scroll — фейковый `{ scrollIntoView: vi.fn() } as unknown as HTMLElement`.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/composables/useCableCoreForm.test.ts` | **26 passed** |
+| `npm run test` | **430 passed (21 файл)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 247 warnings, exit 0 — зелёный |
+
+`eslint` по `useCableCoreForm.test.ts` — 0 ошибок, 0 предупреждений.
+Первый прогон дал 1 падение (`getCores` был обычной функцией, а я проверял
+`toHaveBeenCalled`) — исправлено в тесте; повторный прогон зелёный.
+
+### Наблюдения по исходнику (не исправлялись, Track 1 — только тесты)
+
+1. **`editingRowKey` никогда не выставляется в не-null.** В файле только
+   присваивания `editingRowKey.value = null` (`cancelForm`, `openCreate`),
+   ни `openEdit`, ни что-либо ещё не задаёт ключ строки. Возможно, его должен
+   выставлять `openEdit`/внешний `useCableRows` — стоит проверить.
+2. **Watcher-ы локаций без защиты от гонки.** `watch` асинхронно ждёт
+   `resolvePairLocation(id)`; при быстрой смене `from_pair`/`to_pair` более
+   медленный старый ответ может перезаписать актуальную локацию. Reject из
+   `resolvePairLocation` не перехватывается (unhandled rejection).
+3. **Нет guard от повторного `submit` во время `saving`.** `saving.value = true`
+   ставится после валидации, но в начале `submit` нет `if (saving.value) return`:
+   двойной клик может создать две жилы / два `saveCreate`.
+4. **`openEdit(core: any)` не проверяет core на `undefined`/`null`.** При
+   отсутствии core обращение `core.core_number` бросит TypeError; невалидный
+   `core_number: undefined` даёт `Number(undefined) = NaN` в форме.
+5. **Ошибка `deps.reload` после успешного save** оставляет форму закрытой
+   (`cancelForm` уже выполнился), но показывает alert «Ошибка: …» — данные
+   сохранены, повторное сохранение из формы невозможно. Поведение закреплено тестом.
+6. **`submit`/`openEdit` содержат `catch (e: any)` и `core: any`** — исходник не
+   менялся; кандидаты на будущий Type Safety-проход.
