@@ -10,7 +10,7 @@ type PairsEqualsChain = {
   count: () => Promise<number>
 }
 
-// usePlints.ts импортирует '@/db' (db.plints.toArray / where('box') и
+// usePlints.ts импортирует '@/db' (db.transaction, db.plints.toArray/where('box'),
 // db.pairs.where('plint')), '@/utils/id' (generatePbId) и '@/utils/outbox'
 // (saveBatchCreates/saveUpdate/saveDelete). Моки хранят записи в памяти, чтобы
 // проверить связку «создание плинта и пар → load → items».
@@ -31,9 +31,26 @@ const h = vi.hoisted(() => {
   const pairsByPlintCount = vi.fn<(plintId: string) => Promise<number>>()
   const pairsByPlintsToArray = vi.fn<(ids: string[]) => Promise<Row[]>>()
 
+  const transaction =
+    vi.fn<
+      (
+        mode: string,
+        plints: unknown,
+        pairs: unknown,
+        outbox: unknown,
+        meta: unknown,
+        changeLog: unknown,
+        callback: () => Promise<unknown>
+      ) => Promise<unknown>
+    >()
+
   const db = {
     plints: { toArray: plintsToArray, where: plintsWhere },
     pairs: { where: pairsWhere },
+    outbox: {},
+    meta: {},
+    changeLog: {},
+    transaction,
   }
 
   const saveBatchCreates = vi.fn<(entries: BatchEntry[], now: string) => Promise<void>>()
@@ -52,6 +69,7 @@ const h = vi.hoisted(() => {
     pairsByPlintToArray,
     pairsByPlintCount,
     pairsByPlintsToArray,
+    transaction,
     saveBatchCreates,
     saveUpdate,
     saveDelete,
@@ -99,6 +117,19 @@ function pairEntries(entries: BatchEntry[]): BatchEntry[] {
   return entries.filter((entry) => entry.collection === 'pairs')
 }
 
+function pushEntries(entries: BatchEntry[]) {
+  for (const entry of entries) {
+    if (entry.collection === 'pairs') h.store.pairs.push(entry.record)
+    else h.store.plints.push(entry.record)
+  }
+}
+
+async function createOk(api: ReturnType<typeof usePlints>, data: PlintInput) {
+  const record = await api.create(data)
+  if (!record) throw new Error('create неожиданно вернул undefined')
+  return record
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(NOW))
@@ -120,7 +151,7 @@ beforeEach(() => {
       toArray: () => h.pairsByPlintToArray(value),
       count: () => h.pairsByPlintCount(value),
     }),
-    anyOf: (ids: string[]) => ({ toArray: () => h.pairsByPlintsToArray(ids) }),
+    anyOf: (plintIds: string[]) => ({ toArray: () => h.pairsByPlintsToArray(plintIds) }),
   }))
   h.pairsByPlintToArray
     .mockReset()
@@ -137,11 +168,14 @@ beforeEach(() => {
     .mockImplementation(async (plintIds: string[]) =>
       h.store.pairs.filter((row) => plintIds.includes(String(row.plint)))
     )
+  // Транзакция в тестах просто вызывает callback и пробрасывает его результат/ошибку.
+  h.transaction
+    .mockReset()
+    .mockImplementation(async (_mode, _plints, _pairs, _outbox, _meta, _changeLog, callback) => {
+      return await callback()
+    })
   h.saveBatchCreates.mockReset().mockImplementation(async (entries: BatchEntry[]) => {
-    for (const entry of entries) {
-      if (entry.collection === 'pairs') h.store.pairs.push(entry.record)
-      else h.store.plints.push(entry.record)
-    }
+    pushEntries(entries)
   })
   h.saveUpdate
     .mockReset()
@@ -172,6 +206,7 @@ describe('usePlints: начальное состояние и API', () => {
     expect(h.plintsToArray).not.toHaveBeenCalled()
     expect(h.plintsWhere).not.toHaveBeenCalled()
     expect(h.pairsWhere).not.toHaveBeenCalled()
+    expect(h.transaction).not.toHaveBeenCalled()
     expect(h.saveBatchCreates).not.toHaveBeenCalled()
     expect(h.saveUpdate).not.toHaveBeenCalled()
     expect(h.saveDelete).not.toHaveBeenCalled()
@@ -248,6 +283,7 @@ describe('usePlints: load — успешная загрузка', () => {
     expect(h.plintsToArray).toHaveBeenCalledTimes(1)
     expect(api.items.value).toEqual(rows)
     expect(api.loading.value).toBe(false)
+    expect(h.transaction).not.toHaveBeenCalled()
   })
 
   it('пустой результат → items = [], loading = false', async () => {
@@ -377,7 +413,7 @@ describe('usePlints: create — плинт и пары', () => {
   it('без существующих плинтов создаёт плинт и одну пару с pair_number 0', async () => {
     const api = usePlints()
 
-    const record = await api.create({ box: 'box-1', number: '1', pair_count: 1 })
+    const record = await createOk(api, { box: 'box-1', number: '1', pair_count: 1 })
 
     const expectedRecord = {
       box: 'box-1',
@@ -412,6 +448,7 @@ describe('usePlints: create — плинт и пары', () => {
     expect(h.plintsWhere).toHaveBeenCalledWith('box')
     expect(h.plintsByBoxToArray).toHaveBeenCalledWith('box-1')
     expect(h.pairsWhere).not.toHaveBeenCalled()
+    expect(h.transaction).toHaveBeenCalledTimes(1)
     expect(h.saveBatchCreates).toHaveBeenCalledTimes(1)
     expect(h.saveBatchCreates).toHaveBeenCalledWith(
       [
@@ -433,16 +470,13 @@ describe('usePlints: create — плинт и пары', () => {
       updated: NOW,
     })
     expect(h.plintsToArray).toHaveBeenCalledTimes(1)
-    expect(h.saveBatchCreates.mock.invocationCallOrder[0]).toBeLessThan(
-      h.plintsToArray.mock.invocationCallOrder[0]
-    )
     expect(api.loading.value).toBe(false)
   })
 
   it('type сохраняется в record/payload, создаётся pair_count пар с метками number-i', async () => {
     const api = usePlints()
 
-    await api.create({ box: 'box-1', number: '5', type: '10-парный', pair_count: 2 })
+    await createOk(api, { box: 'box-1', number: '5', type: '10-парный', pair_count: 2 })
 
     expect(h.generatePbId).toHaveBeenCalledTimes(3)
     expect(h.saveBatchCreates).toHaveBeenCalledTimes(1)
@@ -502,7 +536,7 @@ describe('usePlints: create — плинт и пары', () => {
     ])
     const api = usePlints()
 
-    await api.create({ box: 'box-1', number: '7', pair_count: 3 })
+    await createOk(api, { box: 'box-1', number: '7', pair_count: 3 })
 
     expect(h.pairsWhere).toHaveBeenCalledWith('plint')
     expect(h.pairsByPlintsToArray).toHaveBeenCalledTimes(1)
@@ -519,7 +553,7 @@ describe('usePlints: create — плинт и пары', () => {
     seedPlints([{ id: 'pA', box: 'box-1', number: 'A', pair_count: 10 }])
     const api = usePlints()
 
-    await api.create({ box: 'box-1', number: '2', pair_count: 2 })
+    await createOk(api, { box: 'box-1', number: '2', pair_count: 2 })
 
     expect(h.pairsByPlintsToArray).toHaveBeenCalledWith(['pA'])
 
@@ -531,7 +565,7 @@ describe('usePlints: create — плинт и пары', () => {
   it('pair_count 0 → создаётся 1 пара, но в record/payload сохраняется 0', async () => {
     const api = usePlints()
 
-    const record = await api.create({ box: 'box-1', number: '1', pair_count: 0 })
+    const record = await createOk(api, { box: 'box-1', number: '1', pair_count: 0 })
 
     expect(record.pair_count).toBe(0)
     expect(h.generatePbId).toHaveBeenCalledTimes(2)
@@ -545,7 +579,7 @@ describe('usePlints: create — плинт и пары', () => {
   it('отрицательный pair_count → создаётся 1 пара, значение в record остаётся отрицательным', async () => {
     const api = usePlints()
 
-    const record = await api.create({ box: 'box-1', number: '1', pair_count: -5 })
+    const record = await createOk(api, { box: 'box-1', number: '1', pair_count: -5 })
 
     expect(record.pair_count).toBe(-5)
     expect(h.saveBatchCreates.mock.calls[0][0]).toHaveLength(2)
@@ -555,7 +589,7 @@ describe('usePlints: create — плинт и пары', () => {
   it('pair_count 101 → создаётся 100 пар, в record сохраняется 101', async () => {
     const api = usePlints()
 
-    const record = await api.create({ box: 'box-1', number: '1', pair_count: 101 })
+    const record = await createOk(api, { box: 'box-1', number: '1', pair_count: 101 })
 
     expect(record.pair_count).toBe(101)
     expect(h.generatePbId).toHaveBeenCalledTimes(101)
@@ -573,7 +607,7 @@ describe('usePlints: create — плинт и пары', () => {
   it('дробный pair_count 2.5 → создаётся 3 пары (факт)', async () => {
     const api = usePlints()
 
-    const record = await api.create({ box: 'box-1', number: '1', pair_count: 2.5 })
+    const record = await createOk(api, { box: 'box-1', number: '1', pair_count: 2.5 })
 
     expect(record.pair_count).toBe(2.5)
     const entries = h.saveBatchCreates.mock.calls[0][0]
@@ -581,41 +615,56 @@ describe('usePlints: create — плинт и пары', () => {
     expect(pairEntries(entries).map((entry) => entry.record.pair_number)).toEqual([0, 1, 2])
   })
 
-  it('pair_count NaN → создаётся 0 пар, хотя должно быть минимум 1', async () => {
+  it('pair_count NaN → создаётся минимум 1 пара (исправление бага)', async () => {
     const api = usePlints()
-
-    const record = await api.create({ box: 'box-1', number: '1', pair_count: Number.NaN })
-
+    const record = await createOk(api, { box: 'box-1', number: '1', pair_count: Number.NaN })
     expect(record.pair_count).toBeNaN()
-    expect(h.generatePbId).toHaveBeenCalledTimes(1)
+    expect(h.generatePbId).toHaveBeenCalledTimes(2)
     const entries = h.saveBatchCreates.mock.calls[0][0]
-    expect(entries).toHaveLength(1)
+    expect(entries).toHaveLength(2)
     expect(entries[0].collection).toBe('plints')
+    expect(entries[1].collection).toBe('pairs')
+    expect(entries[1].record.pair_number).toBe(0)
     expect(ids(api)).toEqual(['id-1'])
   })
 
-  it('pair_number не ограничен 99: после max 99 создаются 100 и 101', async () => {
+  it('pair_number ограничен 99: после max 99 пары не создаются (исправление бага)', async () => {
     seedPlints([{ id: 'pPrev', box: 'box-1', number: 'prev', pair_count: 10 }])
     seedPairs([{ id: 'x', plint: 'pPrev', pair_number: 99 }])
     const api = usePlints()
+    const record = await createOk(api, { box: 'box-1', number: 'next', pair_count: 2 })
+    const pairs = pairEntries(h.saveBatchCreates.mock.calls[0][0]).map((entry) => entry.record)
+    expect(pairs).toHaveLength(0)
+    expect(h.generatePbId).toHaveBeenCalledTimes(1)
+    expect(record.id).toBe('id-1')
+    expect(h.saveBatchCreates).toHaveBeenCalledTimes(1)
+    expect(ids(api)).toEqual(['pPrev', 'id-1'])
+  })
 
-    await api.create({ box: 'box-1', number: 'next', pair_count: 2 })
+  it('pair_number 99 разрешён, 100 — уже нет: max 95 + 10 пар → пары 96–99', async () => {
+    seedPlints([{ id: 'pPrev', box: 'box-1', number: 'prev', pair_count: 10 }])
+    seedPairs([{ id: 'x', plint: 'pPrev', pair_number: 95 }])
+    const api = usePlints()
+
+    await createOk(api, { box: 'box-1', number: 'next', pair_count: 10 })
 
     const pairs = pairEntries(h.saveBatchCreates.mock.calls[0][0]).map((entry) => entry.record)
-    expect(pairs.map((pair) => pair.pair_number)).toEqual([100, 101])
-    expect(pairs.map((pair) => pair.label)).toEqual(['next-0', 'next-1'])
+    expect(pairs.map((pair) => pair.pair_number)).toEqual([96, 97, 98, 99])
+    expect(pairs.map((pair) => pair.label)).toEqual(['next-0', 'next-1', 'next-2', 'next-3'])
+    expect(h.generatePbId).toHaveBeenCalledTimes(5)
   })
 
   it('два последовательных create в одном боксе продолжают сквозную нумерацию', async () => {
     const api = usePlints()
 
-    const first = await api.create({ box: 'box-1', number: '1', pair_count: 2 })
-    const second = await api.create({ box: 'box-1', number: '2', pair_count: 2 })
+    const first = await createOk(api, { box: 'box-1', number: '1', pair_count: 2 })
+    const second = await createOk(api, { box: 'box-1', number: '2', pair_count: 2 })
 
     expect(first.id).toBe('id-1')
     expect(second.id).toBe('id-4')
     expect(h.generatePbId).toHaveBeenCalledTimes(6)
     expect(h.saveBatchCreates).toHaveBeenCalledTimes(2)
+    expect(h.transaction).toHaveBeenCalledTimes(2)
     expect(h.store.pairs.map((pair) => pair.pair_number)).toEqual([0, 1, 2, 3])
     expect(h.store.pairs.map((pair) => pair.label)).toEqual(['1-0', '1-1', '2-0', '2-1'])
     expect(ids(api)).toEqual(['id-1', 'id-4'])
@@ -626,12 +675,62 @@ describe('usePlints: create — плинт и пары', () => {
     const data: PlintInput = { box: 'box-1', number: '1', pair_count: 1 }
     const snapshot = { ...data }
 
-    await api.create(data)
+    await createOk(api, data)
 
     expect(data).toEqual(snapshot)
     expect(data).not.toHaveProperty('id')
     expect(data).not.toHaveProperty('created')
     expect(data).not.toHaveProperty('updated')
+  })
+
+  it("оборачивает чтение и запись в db.transaction('rw', ...) и вызывает callback", async () => {
+    const api = usePlints()
+
+    await createOk(api, { box: 'box-1', number: '1', pair_count: 1 })
+
+    expect(h.transaction).toHaveBeenCalledTimes(1)
+    expect(h.transaction).toHaveBeenCalledWith(
+      'rw',
+      h.db.plints,
+      h.db.pairs,
+      h.db.outbox,
+      h.db.meta,
+      h.db.changeLog,
+      expect.any(Function)
+    )
+    expect(h.transaction.mock.invocationCallOrder[0]).toBeLessThan(
+      h.plintsByBoxToArray.mock.invocationCallOrder[0]
+    )
+    expect(h.plintsByBoxToArray.mock.invocationCallOrder[0]).toBeLessThan(
+      h.saveBatchCreates.mock.invocationCallOrder[0]
+    )
+    expect(h.saveBatchCreates.mock.invocationCallOrder[0]).toBeLessThan(
+      h.plintsToArray.mock.invocationCallOrder[0]
+    )
+  })
+
+  it('loading = true на время create (транзакция и сохранение), затем false', async () => {
+    const saving = deferred<void>()
+    h.saveBatchCreates.mockImplementationOnce(async (entries: BatchEntry[]) => {
+      pushEntries(entries)
+      await saving.promise
+    })
+    const api = usePlints()
+
+    const pending = api.create({ box: 'box-1', number: '1', pair_count: 1 })
+    expect(api.loading.value).toBe(true)
+    await flushPromises()
+
+    expect(h.saveBatchCreates).toHaveBeenCalledTimes(1)
+    expect(api.loading.value).toBe(true)
+    expect(h.plintsToArray).not.toHaveBeenCalled()
+
+    saving.resolve(undefined)
+    await pending
+
+    expect(h.plintsToArray).toHaveBeenCalledTimes(1)
+    expect(api.loading.value).toBe(false)
+    expect(ids(api)).toEqual(['id-1'])
   })
 })
 
@@ -645,6 +744,7 @@ describe('usePlints: create — ошибки', () => {
     )
 
     expect(h.generatePbId).toHaveBeenCalledTimes(1)
+    expect(h.transaction).toHaveBeenCalledTimes(1)
     expect(h.pairsWhere).not.toHaveBeenCalled()
     expect(h.saveBatchCreates).not.toHaveBeenCalled()
     expect(h.plintsToArray).not.toHaveBeenCalled()
@@ -665,6 +765,7 @@ describe('usePlints: create — ошибки', () => {
     expect(h.plintsToArray).not.toHaveBeenCalled()
     expect(h.store.plints).toHaveLength(1)
     expect(h.store.pairs).toEqual([])
+    expect(api.loading.value).toBe(false)
   })
 
   it('reject saveBatchCreates: ошибка, load не вызывается, store пуст', async () => {
@@ -698,7 +799,7 @@ describe('usePlints: create — ошибки', () => {
     expect(api.loading.value).toBe(false)
   })
 
-  it('throw generatePbId для плинта: ничего не запрашивается и не сохраняется', async () => {
+  it('throw generatePbId для плинта: транзакция не начинается, ничего не сохраняется', async () => {
     h.generatePbId.mockImplementationOnce(() => {
       throw new Error('id fail')
     })
@@ -708,13 +809,14 @@ describe('usePlints: create — ошибки', () => {
       'id fail'
     )
 
+    expect(h.transaction).not.toHaveBeenCalled()
     expect(h.plintsWhere).not.toHaveBeenCalled()
     expect(h.saveBatchCreates).not.toHaveBeenCalled()
     expect(h.plintsToArray).not.toHaveBeenCalled()
     expect(api.loading.value).toBe(false)
   })
 
-  it('throw generatePbId для пары: saveBatchCreates и load не вызываются', async () => {
+  it('throw generatePbId для пары: транзакция отклоняется, saveBatchCreates и load не вызываются', async () => {
     h.generatePbId
       .mockImplementationOnce(() => 'plint-id')
       .mockImplementationOnce(() => {
@@ -727,6 +829,7 @@ describe('usePlints: create — ошибки', () => {
     )
 
     expect(h.generatePbId).toHaveBeenCalledTimes(2)
+    expect(h.transaction).toHaveBeenCalledTimes(1)
     expect(h.saveBatchCreates).not.toHaveBeenCalled()
     expect(h.plintsToArray).not.toHaveBeenCalled()
     expect(h.store.plints).toEqual([])
@@ -734,23 +837,96 @@ describe('usePlints: create — ошибки', () => {
     expect(api.loading.value).toBe(false)
   })
 
-  it('во время saveBatchCreates loading = false, load не вызывается до завершения сохранения', async () => {
-    const saving = deferred<void>()
-    h.saveBatchCreates.mockImplementationOnce(() => saving.promise)
+  it('reject db.transaction: ошибка, чтения и сохранение не выполняются', async () => {
+    h.transaction.mockRejectedValueOnce(new Error('tx fail'))
     const api = usePlints()
 
-    const pending = api.create({ box: 'box-1', number: '1', pair_count: 1 })
+    await expect(api.create({ box: 'box-1', number: '1', pair_count: 1 })).rejects.toThrow(
+      'tx fail'
+    )
+
+    expect(h.generatePbId).toHaveBeenCalledTimes(1)
+    expect(h.plintsByBoxToArray).not.toHaveBeenCalled()
+    expect(h.saveBatchCreates).not.toHaveBeenCalled()
+    expect(h.plintsToArray).not.toHaveBeenCalled()
+    expect(api.loading.value).toBe(false)
+  })
+})
+
+describe('usePlints: параллельные вызовы', () => {
+  it('два load: быстрый сбрасывает loading, затем устаревший ответ перезаписывает items', async () => {
+    const slowRows = deferred<Row[]>()
+    h.plintsToArray.mockImplementationOnce(() => slowRows.promise)
+    const api = usePlints()
+
+    const first = api.load()
+    expect(api.loading.value).toBe(true)
+
+    seedPlints([{ id: 'fresh' }])
+    await api.load()
+
+    expect(ids(api)).toEqual(['fresh'])
+    // Первый load ещё ждёт ответа, но loading уже false.
+    expect(api.loading.value).toBe(false)
+
+    slowRows.resolve([{ id: 'stale' }])
+    await first
+
+    // Устаревший ответ первого load перезаписал более свежий результат.
+    expect(ids(api)).toEqual(['stale'])
+    expect(api.loading.value).toBe(false)
+  })
+
+  it('повторный create во время первого create: loading = true → undefined, без новых записей', async () => {
+    const saving = deferred<void>()
+    h.saveBatchCreates.mockImplementationOnce(async (entries: BatchEntry[]) => {
+      pushEntries(entries)
+      await saving.promise
+    })
+    const api = usePlints()
+
+    const first = api.create({ box: 'box-1', number: '1', pair_count: 1 })
     await flushPromises()
 
+    expect(api.loading.value).toBe(true)
+    expect(h.transaction).toHaveBeenCalledTimes(1)
+    expect(h.generatePbId).toHaveBeenCalledTimes(2)
+
+    const second = await api.create({ box: 'box-1', number: '2', pair_count: 1 })
+
+    expect(second).toBeUndefined()
+    expect(h.transaction).toHaveBeenCalledTimes(1)
+    expect(h.generatePbId).toHaveBeenCalledTimes(2)
     expect(h.saveBatchCreates).toHaveBeenCalledTimes(1)
-    expect(api.loading.value).toBe(false)
-    expect(h.plintsToArray).not.toHaveBeenCalled()
 
     saving.resolve(undefined)
-    await pending
+    const firstRecord = await first
 
-    expect(h.plintsToArray).toHaveBeenCalledTimes(1)
+    expect(firstRecord?.id).toBe('id-1')
     expect(api.loading.value).toBe(false)
+    expect(ids(api)).toEqual(['id-1'])
+  })
+
+  it('create во время идущего load: undefined, транзакция не запускается', async () => {
+    const pendingRows = deferred<Row[]>()
+    h.plintsToArray.mockImplementationOnce(() => pendingRows.promise)
+    const api = usePlints()
+
+    const pendingLoad = api.load()
+    expect(api.loading.value).toBe(true)
+
+    const result = await api.create({ box: 'box-1', number: '1', pair_count: 1 })
+
+    expect(result).toBeUndefined()
+    expect(h.generatePbId).not.toHaveBeenCalled()
+    expect(h.transaction).not.toHaveBeenCalled()
+    expect(h.saveBatchCreates).not.toHaveBeenCalled()
+
+    pendingRows.resolve([{ id: 'existing' }])
+    await pendingLoad
+
+    expect(api.loading.value).toBe(false)
+    expect(ids(api)).toEqual(['existing'])
   })
 })
 
@@ -771,6 +947,7 @@ describe('usePlints: update', () => {
     expect(h.saveUpdate).toHaveBeenCalledWith('plints', 'p1', patch)
     expect(h.saveUpdate.mock.calls[0][2]).toBe(patch)
     expect(h.saveUpdate.mock.calls[0]).toHaveLength(3)
+    expect(h.transaction).not.toHaveBeenCalled()
     expect(h.generatePbId).not.toHaveBeenCalled()
     expect(h.saveBatchCreates).not.toHaveBeenCalled()
     expect(h.saveDelete).not.toHaveBeenCalled()
@@ -1016,31 +1193,6 @@ describe('usePlints: remove', () => {
     await pending
 
     expect(h.plintsToArray).toHaveBeenCalledTimes(2)
-    expect(api.loading.value).toBe(false)
-  })
-})
-
-describe('usePlints: параллельные вызовы', () => {
-  it('два load: быстрый сбрасывает loading, затем устаревший ответ перезаписывает items', async () => {
-    const slowRows = deferred<Row[]>()
-    h.plintsToArray.mockImplementationOnce(() => slowRows.promise)
-    const api = usePlints()
-
-    const first = api.load()
-    expect(api.loading.value).toBe(true)
-
-    seedPlints([{ id: 'fresh' }])
-    await api.load()
-
-    expect(ids(api)).toEqual(['fresh'])
-    // Первый load ещё ждёт ответа, но loading уже false.
-    expect(api.loading.value).toBe(false)
-
-    slowRows.resolve([{ id: 'stale' }])
-    await first
-
-    // Устаревший ответ первого load перезаписал более свежий результат.
-    expect(ids(api)).toEqual(['stale'])
     expect(api.loading.value).toBe(false)
   })
 })
