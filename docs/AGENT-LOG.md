@@ -2004,3 +2004,30 @@ API > возвращает ровно шесть членов API`. Ожидае
 - Во время `saveCreate`/`saveUpdate`/`saveDelete` `loading=false`; `loading` меняется
   только внутри `load()`. Отдельные `saving`/`deleting` доступны снаружи как refs.
 - `as any`/`as Record<string, any>` в `useCrud.ts` не трогались (отдельная задача).
+
+---
+
+## Guard от двойного клика в `useCableCoreForm.submit()` (KNOWN-ISSUES № 4)
+
+- **Изменён только:** `src/composables/useCableCoreForm.ts` (по прямому указанию
+  пользователя). Исходник **не закоммичен** — правку коммитит человек.
+- **Diff:** в `async function submit(): Promise<void> {` добавлена первая строка
+  `if (saving.value) return` перед проверкой `core_number`. Больше ничего не менялось:
+  alert'ы, валидации `fullPairs`, `saveCreate`/`saveUpdate`, `try/finally` и `catch` —
+  как были. Сигнатура `Promise<void>` не менялась (ранний `return` даёт `undefined`/void).
+- **Прочитано:** `src/composables/useCableCoreForm.ts` (188 строк целиком).
+- **Проверки:**
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **632 passed (26 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+
+- `useCableCoreForm.test.ts` не менялся (26 тестов проходят); тесты на guard — отдельная
+  задача. `npm run lint` в этой задаче не запускался (не входил в проверки).
+- **Наблюдения:** при `saving=true` повторный `submit()` теперь сразу возвращает
+  `undefined`, не доходя до валидаций/alert'ов и не запуская `saveCreate`/`saveUpdate`/
+  `reload`. Первый вызов по-прежнему сбрасывает `saving` в `finally`. Guard локальный
+  для экземпляра; `saving` не участвует в `openCreate`/`openEdit`/`cancelForm`.
+- **Коммит журнала:** `docs(agent): зафиксировать guard submit в useCableCoreForm`
+  (только `docs/AGENT-LOG.md`; `useCableCoreForm.ts` оставлен в рабочем дереве).
