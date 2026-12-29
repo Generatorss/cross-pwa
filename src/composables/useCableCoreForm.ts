@@ -88,6 +88,7 @@ export function useCableCoreForm(deps: CableCoreFormDeps) {
   }
 
   async function submit(): Promise<void> {
+    if (saving.value) return
     if (!form.value.core_number || form.value.core_number < 1) {
       alert('core_number должен быть положительным числом')
       return
