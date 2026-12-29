@@ -2093,3 +2093,65 @@ API > возвращает ровно шесть членов API`. Ожидае
 - **Коммит журнала:** `docs(agent): зафиксировать guard'ы submitBatch и fillLegacyPairs
   в useCableBatch` (только `docs/AGENT-LOG.md`; `useCableBatch.ts` оставлен в рабочем
   дереве).
+
+---
+
+## Вынос глобальных стилей из `App.vue` в `src/assets/global.css`
+
+Дата: 2026-12-29
+
+- **Прочитано:** `src/App.vue` (441 строка целиком), `src/main.ts`,
+  `src/assets/theme.css`, `.git-hooks/pre-commit`, `docs/AGENT-LOG.md` (хвост).
+- **Изменения по прямому указанию пользователя:**
+  - создан `src/assets/global.css` — весь блок `<style>` из `App.vue` без тегов;
+  - в `src/main.ts` добавлен `import './assets/global.css'` после
+    `import './assets/theme.css'`;
+  - `src/App.vue` не изменялся (`git diff -- src/App.vue` пуст).
+- **Замены цветов (14 вхождений; `#ffffff` в исходнике нет — 0 замен):**
+
+| Было | Стало | Вхождений |
+|---|---|---:|
+| `#f5f5f5` | `var(--bg-primary)` | 1 |
+| `#ffffff` | `var(--bg-secondary)` | 0 |
+| `#222` | `var(--text-primary)` | 1 |
+| `#475569` | `var(--text-secondary)` | 1 |
+| `#e5e7eb` | `var(--border-color)` | 2 |
+| `#1e40af` | `var(--accent-color)` | 3 |
+| `#fee2e2` | `var(--danger-bg)` | 2 |
+| `#991b1b` | `var(--danger-text)` | 2 |
+| `#dcfce7` | `var(--success-bg)` | 1 |
+| `#166534` | `var(--success-text)` | 1 |
+
+- **Нюанс `#fff`:** белый в `App.vue` записан сокращением `#fff` (7 вхождений),
+  а в маппинге указан только `#ffffff`. По правилу «остальные цвета оставь как есть»
+  `#fff` не заменялся; кроме того, часть вхождений — белый текст сайдбара и ссылки
+  входа, который должен оставаться белым. Решение по `#fff` — за человеком.
+- **Diff `src/main.ts`:** были добавлены только строки импорта (в рабочем дереве до
+  задачи уже был незакоммиченный `import './assets/theme.css'`; он сохранён):
+
+```diff
+ import { createApp } from 'vue'
+ import App from './App.vue'
++import './assets/theme.css'
++import './assets/global.css'
+ import router from './router'
+```
+
+  Заодно убран случайный BOM в начале файла (запись без BOM, как требует AGENTS.md).
+- **Проверки:**
+
+| Команда | Результат |
+|---|---|
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run test` | **632 passed (26 файлов)** — зелёный |
+
+  `npm run test` в песочнице DSH падает до старта с `spawn EPERM` (esbuild), поэтому
+  запускался с разовым расширением доступа — как и в предыдущих частях работы.
+  `npm run lint` не запускался (в проверки задачи не входил, а скрипт делает `--fix`).
+- **Не закоммичено намеренно:** `src/assets/global.css` и `src/main.ts` — их коммитит
+  человек по условию задачи. Также не тронуты уже существовавшие неотслеживаемые
+  `src/assets/theme.css` и пустой `src/assets/responsive.css`.
+- **Коммит журнала:** `docs(agent): зафиксировать вынос глобальных стилей в global.css`
+  (только `docs/AGENT-LOG.md`).
+- **CI:** не проверен (push не выполнялся).
+- **Статус:** выполнено, проверки зелёные.
