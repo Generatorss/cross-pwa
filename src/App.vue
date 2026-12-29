@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { pb } from '@/api/pocketbase'
 import {
@@ -16,6 +16,7 @@ import { isSyncRunning, listSyncIssues, resolveSyncIssue } from '@/sync/engine'
 import { switchUserDatabase, type OutboxItem } from '@/db'
 
 const sidebarOpen = ref(false)
+const theme = ref<'light' | 'dark'>('light')
 const user = ref<any>(pb.authStore.model)
 const router = useRouter()
 const showSyncIssues = ref(false)
@@ -27,6 +28,20 @@ pb.authStore.onChange(() => {
 })
 
 startAutoSync()
+
+onMounted(() => {
+  theme.value = (localStorage.getItem('theme') as 'light' | 'dark') || 'light'
+  document.documentElement.setAttribute('data-theme', theme.value)
+})
+
+watch(theme, (val) => {
+  document.documentElement.setAttribute('data-theme', val)
+  localStorage.setItem('theme', val)
+})
+
+function toggleTheme() {
+  theme.value = theme.value === 'light' ? 'dark' : 'light'
+}
 
 async function openSyncIssues() {
   syncIssues.value = await listSyncIssues()
@@ -115,6 +130,13 @@ function netTitle() {
       <header class="topbar">
         <button class="menu-toggle" @click="sidebarOpen = !sidebarOpen">☰</button>
         <div class="topbar-spacer"></div>
+        <button
+          class="theme-toggle"
+          @click="toggleTheme"
+          :title="theme === 'light' ? 'Включить тёмную тему' : 'Включить светлую тему'"
+        >
+          {{ theme === 'light' ? '🌙' : '☀️' }}
+        </button>
         <button
           v-if="user"
           class="net-chip"
@@ -437,5 +459,23 @@ main {
   .content {
     padding: 1rem;
   }
+}
+</style>
+
+<style scoped>
+.theme-toggle {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.theme-toggle:hover {
+  background: var(--border-color);
 }
 </style>
