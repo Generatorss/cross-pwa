@@ -62,6 +62,7 @@ export function useCableRows(deps: CableRowsDeps) {
 
   /** Массовое удаление выбранных строк кабеля (только admin). */
   async function removeSelectedRows(): Promise<void> {
+    if (deletingRows.value) return
     if (!deps.isAdmin()) {
       alert('Удаление доступно только администратору')
       return
@@ -106,6 +107,7 @@ export function useCableRows(deps: CableRowsDeps) {
   }
 
   async function removeCore(row: CoreGroupRow): Promise<void> {
+    if (deletingRows.value) return
     if (!deps.isAdmin()) {
       alert('Удаление доступно только администратору')
       return
