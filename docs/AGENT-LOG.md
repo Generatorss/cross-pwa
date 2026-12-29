@@ -2158,6 +2158,76 @@ API > возвращает ровно шесть членов API`. Ожидае
 
 ---
 
+## Замена оставшихся хардкод-цветов в `src/assets/global.css`
+
+Дата: 2026-12-29
+
+- **Прочитано:** `src/assets/global.css` (243 строки целиком), `src/assets/theme.css`
+  (56 строк, включая незакоммиченные новые переменные), состояние git, хвост журнала.
+- **Изменён только:** `src/assets/global.css` (по прямому указанию пользователя).
+  Исходник **не закоммичен** — правку коммитит человек. Структура CSS и селекторы
+  не менялись, заменены только значения цветов.
+- **Таблица замен (22 hex-вхождения):**
+
+| Было | Стало | Вхождений |
+|---|---|---:|
+| `#1e293b` | `var(--sidebar-bg)` | 1 |
+| `#334155` | `var(--sidebar-hover)` | 2 |
+| `#cbd5e1` | `var(--sidebar-text)` | 3 |
+| `#fff` в сайдбаре (`aside color`, активная ссылка) | `var(--sidebar-text-active)` | 2 |
+| `#fff` в фонах (`.topbar`, `.sync-issues-modal`, кнопки модалки, `.logout-btn`) | `var(--bg-secondary)` | 4 |
+| `#fff` в `.login-link color` | `var(--accent-text)` | 1 |
+| `#fef3c7` | `var(--warning-bg)` | 1 |
+| `#92400e` | `var(--warning-text)` | 1 |
+| `#fbbf24` | `var(--warning-accent)` | 1 |
+| `#78350f` | `var(--warning-text-dark)` | 1 |
+| `#dbeafe` | `var(--info-bg)` | 1 |
+| `#1e40af` | `var(--accent-color)` (уже было заменено ранее) | 0 |
+| `#e2e8f0` | `var(--border-light)` | 1 |
+| `#374151` | `var(--text-muted)` | 1 |
+| `#b45309` | `var(--text-orange)` | 1 |
+| `#f1f5f9` | `var(--bg-hover)` | 1 |
+
+  После замен hex-цветов в `global.css` не осталось. Два `rgba(...)`
+  (фон `.modal-backdrop` и тень `.sync-issues-modal`) оставлены как есть — их в
+  маппинге нет.
+- **Нюансы маппинга:**
+  - в `.login-link` не было `#fff` в `background` (там уже `var(--accent-color)`);
+    заменён единственный `#fff` — в `color`, на `var(--accent-text)`;
+  - в `.logout-btn:hover` не было `#fff`: там был `#f1f5f9`, заменённый по маппингу
+    на `var(--bg-hover)`;
+  - `.topbar` и кнопки модалки (`modal-heading button`, `issue-actions button`) имели
+    `#fff` в `background`, хотя в списке «Важно» отдельно не перечислялись; как фоновые
+    поверхности переведены на `var(--bg-secondary)`.
+- **Наблюдения для человека (не исправлялись, маппинг выполнен буквально):**
+  1. `.user-email { color: var(--sidebar-hover) }`: в тёмной теме `--sidebar-hover`
+     (`#1e293b`) совпадает с фоном топбара `--bg-secondary` (`#1e293b`) — текст почты
+     может стать невидимым. Возможно, здесь нужен `var(--text-primary)`.
+  2. `#cbd5e1` в рамках кнопок (`modal-heading button`, `issue-actions button`,
+     `.logout-btn`) заменён на `var(--sidebar-text)` по буквальному маппингу; в тёмной
+     теме это светлый `#94a3b8`. В `theme.css` есть подходящая `--border-medium`, но она
+     в маппинге не указана и осталась неиспользованной.
+  3. `--info-text` также осталась неиспользованной: `.role-editor color` уже был
+     `var(--accent-color)` с предыдущего шага, менять его задача не требовала.
+- **Проверки:**
+
+| Команда | Результат |
+|---|---|
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run test` | **632 passed (26 файлов)** — зелёный |
+
+  `npm run test` запускался с разовым расширением доступа из-за `spawn EPERM` (esbuild)
+  в песочнице DSH. `npm run lint` не запускался. Тесты не писались.
+- **Другие файлы:** не изменялись. `src/assets/theme.css` уже был изменён в рабочем
+  дереве до задачи (новые переменные темы) — не тронут; `src/App.vue`, `src/main.ts`,
+  `src/assets/responsive.css` не трогались.
+- **Коммит журнала:** `docs(agent): зафиксировать замену цветов в global.css`
+  (только `docs/AGENT-LOG.md`).
+- **CI:** не проверен (push не выполнялся).
+- **Статус:** выполнено, проверки зелёные.
+
+---
+
 ## Переключатель светлой/тёмной темы в `src/App.vue`
 
 Дата: 2026-12-29
