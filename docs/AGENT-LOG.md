@@ -1879,3 +1879,59 @@ callback.
 Остальные staged-изменения пользователя (удаления `docs/*.md`, изменение
 `docs/HANDOFF-CHAT.md`) не входили в коммит и остались в индексе; `docs/QUICK-START.md`
 остался неотслеживаемым. Push и CI не выполнялись.
+
+---
+
+## Исправление `useCrud.ts`: флаги `saving`/`deleting` и guard'ы (KNOWN-ISSUES № 4 и 10)
+
+- **Изменён только:** `src/composables/useCrud.ts` (44 → 66 строк) — по прямому указанию
+  пользователя; исходник **не закоммичен** (постановка запрещает его коммитить, это
+  делает человек).
+- **Прочитано:** `src/composables/useCrud.ts` (44 строки целиком),
+  `src/composables/useCrud.test.ts` (только чтение, без правок),
+  `docs/KNOWN-ISSUES.md` (пункты 4 и 10).
+- **Diff (кратко):**
+  - добавлены `const saving = ref(false)` и `const deleting = ref(false)`;
+  - `create`: `if (saving.value) return; saving.value = true; try { ... } finally { saving.value = false }`;
+  - `update`: `if (saving.value) return; saving.value = true; try { ... } finally { saving.value = false }`;
+  - `remove`: `if (deleting.value) return; deleting.value = true; try { ... } finally { deleting.value = false }`;
+  - возврат: `{ items, loading, saving, deleting, load, create, update, remove }`;
+  - `load`, сигнатуры, вызовы `saveCreate`/`saveUpdate`/`saveDelete` и `load()` после них
+    не менялись; гонки `load`, реактивность `collection` и `as any` не трогались.
+
+### Проверки
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **621 passed, 1 failed (622 теста, 26 файлов)** |
+| `npm run typecheck` | **4 ошибки**, все в `src/composables/useCrud.test.ts` |
+
+**Упавший тест:** `src/composables/useCrud.test.ts` → `useCrud: начальное состояние и
+API > возвращает ровно шесть членов API`. Ожидает старый набор из 6 ключей, а получил
+8: к `create, items, load, loading, remove, update` добавились `deleting` и `saving`.
+Все остальные 43 теста `useCrud.test.ts` и остальные 25 файлов — зелёные. Тест не
+менялся (запрещено постановкой); нужна отдельная задача обновления тестов.
+
+**Ошибки typecheck** — все в `src/composables/useCrud.test.ts`, в исходниках и views
+ошибок нет:
+- строки 449, 450: TS18048 `'record' is possibly 'undefined'` (`record.created`,
+  `record.updated`);
+- строки 500, 501: TS18048 `'first' is possibly 'undefined'`, `'second' is possibly
+  'undefined'` (`first.id`, `second.id`).
+
+Причина: `create` при повторном вызове возвращает `undefined`, поэтому его тип стал
+`Promise<T | undefined>`. По инструкции вызывающий код/тесты не чинил.
+
+### Наблюдения
+
+- Начальный `return` в `create`/`update`/`remove` возвращает `undefined` — ожидаемо.
+  `update`/`remove` остались `Promise<void>`, `create` стал `Promise<T | undefined>`.
+- `saving` общий для `create` и `update`: пока идёт одно, второе возвращает `undefined`.
+  `deleting` отдельный для `remove`; `remove` не блокируется `saving` и наоборот.
+- Флаги сбрасываются в `finally` и локальны для экземпляра `useCrud`.
+- `load()` не выставляет и не проверяет `saving`/`deleting`; гонки `load` не менялись.
+
+### Статус коммита
+
+`src/composables/useCrud.ts` оставлен в рабочем дереве незакоммиченным (по указанию).
+Запись журнала закоммичена отдельно: `docs(agent): зафиксировать guard'ы saving/deleting в useCrud`.
