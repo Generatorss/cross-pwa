@@ -1821,3 +1821,49 @@ typecheck и lint); `npm run test`, как и ранее, требует раз�
 Коммит **не создан**. `src/composables/usePlints.test.ts` и этот лог оставлены
 в индексе. Нужен `ALLOW_PROTECTED=1 git commit ...` от человека либо сначала
 закоммитить удаление файла. Агент `--no-verify`/`ALLOW_PROTECTED=1` не использовал.
+
+---
+
+## Повторное воссоздание `usePlints.test.ts` после удаления файла пользователем
+
+- **Прочитано:** `src/composables/usePlints.ts` (129 строк, коммит `4e2bea7` — без
+  изменений с предыдущей задачи), `git status`/`git log`, `src/utils/outbox.ts`,
+  `src/views/PlintsView.vue`.
+- **Тестов:** 56 (файл 1219 строк). Восстановлен в рабочем дереве из HEAD (`d9948a6`) —
+  это предыдущая проверенная версия под тот же `usePlints.ts`; после восстановления
+  заново прогнаны все проверки (файл в рабочем дереве был удалён, удаление лежало
+  в индексе как staged `D`).
+- **Коммит:** не создан — см. «Статус коммита» ниже
+- **Ветка:** `chore/ai-setup`
+- **CI:** не проверен (push не выполнялся)
+
+### Самопроверка (повторная, после восстановления)
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/composables/usePlints.test.ts` | **56 passed** |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 247 warnings, exit 0 — зелёный |
+
+`prettier --check src/composables/usePlints.test.ts` — чисто (1219 строк, 56 `it(`).
+Содержимое и покрытие соответствуют записи выше: load (успех + ошибки), create
+(успех, `type`, нумерация от max+1 в боксе, `pair_count` 0/−5/101/2.5/`NaN`, лимит
+`pair_number` 99, транзакция с проверкой аргументов и порядка, `loading`), guard
+`creating` (повторный вызов → `undefined` без записей; после ошибки флаг
+сбрасывается), `create` во время `load` не блокируется, update, remove (включая
+запрет при наличии пар), ошибки и параллельные вызовы. Моки: `vi.hoisted` с
+`transaction`, `plintsByBoxToArray`, `pairsByPlintToArray`, `pairsByPlintCount`,
+`pairsByPlintsToArray`; `vi.mock('@/db')`, `vi.mock('@/utils/outbox')`,
+`vi.mock('@/utils/id')`; в `beforeEach` `h.transaction.mockImplementation` вызывает
+callback.
+
+### Состояние индекса
+
+В индексе на момент задачи уже находились staged-изменения пользователя: удаления
+нескольких `docs/*.md` и `src/composables/usePlints.test.ts`, изменение
+`docs/HANDOFF-CHAT.md`; они не откатывались и не коммитились мной. После
+восстановления тест снова стал `M` относительно HEAD (файл есть в HEAD `d9948a6`).
+
+### Статус коммита
+
+Будет указан ниже после попытки штатного коммита.
