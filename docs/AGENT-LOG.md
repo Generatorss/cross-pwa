@@ -2155,3 +2155,49 @@ API > возвращает ровно шесть членов API`. Ожидае
   (только `docs/AGENT-LOG.md`).
 - **CI:** не проверен (push не выполнялся).
 - **Статус:** выполнено, проверки зелёные.
+
+---
+
+## Переключатель светлой/тёмной темы в `src/App.vue`
+
+Дата: 2026-12-29
+
+- **Прочитано:** `src/App.vue` (441 строка целиком), `src/main.ts`,
+  `src/assets/theme.css`, `src/assets/global.css` (первые/последние строки),
+  `docs/AGENT-LOG.md` (хвост), состояние git.
+- **Изменён только:** `src/App.vue` (по прямому указанию пользователя). Исходник
+  **не закоммичен** — правку коммитит человек.
+- **Что добавлено:**
+  - в `<script setup>`: импорт `onMounted, ref, watch` из `vue`;
+    `const theme = ref<'light' | 'dark'>('light')`;
+    `onMounted` читает `localStorage.getItem('theme')` с fallback `'light'` и вызывает
+    `document.documentElement.setAttribute('data-theme', theme.value)`;
+    `watch(theme, ...)` обновляет `data-theme` и сохраняет значение в `localStorage`;
+    функция `toggleTheme()` переключает `light` ↔ `dark`;
+  - в `<header class="topbar">` сразу после `<div class="topbar-spacer"></div>` добавлена
+    кнопка `.theme-toggle` с `@click="toggleTheme"`, подсказкой и иконкой 🌙/☀️;
+  - в конце файла добавлен отдельный блок `<style scoped>` с правилами `.theme-toggle`
+    и `.theme-toggle:hover` (цвета через `--bg-secondary`, `--border-color`,
+    `--text-primary`).
+- **Решение по `scoped`:** существующий в `App.vue` большой блок `<style>` остался
+  без `scoped`, так как его ещё не удалили (предыдущий шаг только вынес копию в
+  `global.css`). Делать его `scoped` нельзя: селекторы `body` и `*` перестали бы
+  быть глобальными, а старые хардкод-цвета получили бы приоритет над `global.css`.
+  Поэтому стили переключателя вынесены в новый `<style scoped>` — Vue SFC допускает
+  несколько блоков `<style>`.
+- **Проверки:**
+
+| Команда | Результат |
+|---|---|
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run test` | **632 passed (26 файлов)** — зелёный |
+
+  `npm run test` запускался с разовым расширением доступа из-за `spawn EPERM` (esbuild)
+  в песочнице DSH. `npm run lint` не запускался (в проверки не входил, скрипт делает
+  `--fix`). Тесты для UI-фичи не писались.
+- **Другие файлы:** не изменялись; `src/assets/global.css`, `src/assets/theme.css`,
+  `src/assets/responsive.css` и `src/main.ts` не тронуты.
+- **Коммит журнала:** `docs(agent): зафиксировать переключатель темы в App.vue`
+  (только `docs/AGENT-LOG.md`).
+- **CI:** не проверен (push не выполнялся).
+- **Статус:** выполнено, проверки зелёные.
