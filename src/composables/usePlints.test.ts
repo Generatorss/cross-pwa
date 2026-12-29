@@ -851,6 +851,25 @@ describe('usePlints: create — ошибки', () => {
     expect(h.plintsToArray).not.toHaveBeenCalled()
     expect(api.loading.value).toBe(false)
   })
+
+  it('после ошибки saveBatchCreates guard creating сбрасывается: повторный create работает', async () => {
+    h.saveBatchCreates.mockRejectedValueOnce(new Error('save fail'))
+    const api = usePlints()
+
+    await expect(api.create({ box: 'box-1', number: '1', pair_count: 1 })).rejects.toThrow(
+      'save fail'
+    )
+
+    const record = await createOk(api, { box: 'box-1', number: '2', pair_count: 1 })
+
+    expect(record.id).toBe('id-3')
+    expect(h.saveBatchCreates).toHaveBeenCalledTimes(2)
+    expect(h.transaction).toHaveBeenCalledTimes(2)
+    expect(h.generatePbId).toHaveBeenCalledTimes(4)
+    expect(h.store.pairs.map((pair) => pair.id)).toEqual(['id-4'])
+    expect(ids(api)).toEqual(['id-3'])
+    expect(api.loading.value).toBe(false)
+  })
 })
 
 describe('usePlints: параллельные вызовы', () => {
@@ -877,7 +896,7 @@ describe('usePlints: параллельные вызовы', () => {
     expect(api.loading.value).toBe(false)
   })
 
-  it('повторный create во время первого create: loading = true → undefined, без новых записей', async () => {
+  it('повторный create во время первого create: creating = true → undefined, без новых записей', async () => {
     const saving = deferred<void>()
     h.saveBatchCreates.mockImplementationOnce(async (entries: BatchEntry[]) => {
       pushEntries(entries)
@@ -888,7 +907,6 @@ describe('usePlints: параллельные вызовы', () => {
     const first = api.create({ box: 'box-1', number: '1', pair_count: 1 })
     await flushPromises()
 
-    expect(api.loading.value).toBe(true)
     expect(h.transaction).toHaveBeenCalledTimes(1)
     expect(h.generatePbId).toHaveBeenCalledTimes(2)
 
@@ -907,7 +925,7 @@ describe('usePlints: параллельные вызовы', () => {
     expect(ids(api)).toEqual(['id-1'])
   })
 
-  it('create во время идущего load: undefined, транзакция не запускается', async () => {
+  it('create во время идущего load не блокируется: guard проверяет только creating', async () => {
     const pendingRows = deferred<Row[]>()
     h.plintsToArray.mockImplementationOnce(() => pendingRows.promise)
     const api = usePlints()
@@ -915,18 +933,21 @@ describe('usePlints: параллельные вызовы', () => {
     const pendingLoad = api.load()
     expect(api.loading.value).toBe(true)
 
-    const result = await api.create({ box: 'box-1', number: '1', pair_count: 1 })
+    const record = await createOk(api, { box: 'box-1', number: '1', pair_count: 1 })
 
-    expect(result).toBeUndefined()
-    expect(h.generatePbId).not.toHaveBeenCalled()
-    expect(h.transaction).not.toHaveBeenCalled()
-    expect(h.saveBatchCreates).not.toHaveBeenCalled()
+    expect(record.id).toBe('id-1')
+    expect(h.generatePbId).toHaveBeenCalledTimes(2)
+    expect(h.transaction).toHaveBeenCalledTimes(1)
+    expect(h.saveBatchCreates).toHaveBeenCalledTimes(1)
+    expect(h.plintsToArray).toHaveBeenCalledTimes(2)
+    expect(ids(api)).toEqual(['id-1'])
 
-    pendingRows.resolve([{ id: 'existing' }])
+    pendingRows.resolve([{ id: 'stale' }])
     await pendingLoad
 
+    // Незавершённый ранее load перезаписал более свежий результат create.
+    expect(ids(api)).toEqual(['stale'])
     expect(api.loading.value).toBe(false)
-    expect(ids(api)).toEqual(['existing'])
   })
 })
 

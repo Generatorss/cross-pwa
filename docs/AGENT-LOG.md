@@ -1703,3 +1703,121 @@ composables) в этой сессии не начинались.** Продол�
 Коммит **не создан**. Файл `src/composables/usePlints.test.ts` и этот лог оставлены
 в индексе. Нужен `ALLOW_PROTECTED=1 git commit ...` от человека либо сначала
 закоммитить удаление файла. Агент `--no-verify`/`ALLOW_PROTECTED=1` не использовал.
+
+---
+
+## Пересоздание `usePlints.test.ts` под актуальный `usePlints.ts` (guard `creating`)
+
+- **Прочитано:** `src/composables/usePlints.ts` (129 строк целиком, коммит `4e2bea7`),
+  `git status`/`git log` (коммиты `8cdb5b5`, `4e2bea7`), контракт
+  `saveBatchCreates`/`saveUpdate`/`saveDelete` (`src/utils/outbox.ts`), использование в
+  `src/views/PlintsView.vue`, `docs/KNOWN-ISSUES.md`.
+- **Тестов:** 56 (файл создан заново, 1219 строк)
+- **Коммит:** не создан — см. «Статус коммита» ниже
+- **Ветка:** `chore/ai-setup`
+- **CI:** не проверен (push не выполнялся)
+
+### Что изменилось в исходнике (коммит `4e2bea7`, не мои правки)
+
+1. Добавлен отдельный `const creating = ref(false)` (в возвращаемый API не входит).
+   `create()` в начале проверяет `if (creating.value) return`, затем ставит
+   `creating.value = true` и `loading.value = true`; в `finally` сбрасывает оба.
+2. Guard теперь смотрит на `creating`, а не на `loading`: идущий `load()` больше не
+   блокирует `create()`. После ошибки `create()` флаг `creating` сбрасывается в `finally`.
+3. Остальное совпадает с предыдущей версией: `create()` в `db.transaction('rw',
+   db.plints, db.pairs, db.outbox, db.meta, db.changeLog, callback)`; `pair_count`
+   `NaN`/`<= 0` → 1, иначе `Math.min(100, rawCount)`; в цикле `if (pairNumber > 99)
+   break`; `pair_count` в `record`/payload сохраняется сырым; `update`/`remove`/`load`
+   не менялись.
+4. Тип результата `create` — `Promise<PlintRecord | undefined>` (при guard'е
+   возвращается `undefined`).
+
+### Что покрыто (56 тестов)
+
+| Группа | Тестов | Проверяет |
+|---|---|---|
+| Начальное состояние и API | 4 | пустые `items`/`loading`, зависимости (включая `transaction`) не вызываются; ровно 6 членов API (без `creating`); `items`/`loading` — настоящие Vue ref, `computed` видит `load` и `push`; независимость экземпляров |
+| `load` — успешная загрузка | 6 | `db.plints.toArray()`, возврат `undefined`, заполнение `items`, `transaction` не вызывается; пустой результат; повторный `load` заменяет; порядок БД; `loading=true` во время запроса и `false` после; старые `items` до ответа |
+| `load` — ошибки | 4 | reject `toArray` пробрасывается, `loading` сбрасывается, старые `items` остаются; reject не-Error как есть; восстановление после ошибки; синхронный throw из `toArray` |
+| `create` — плинт и пары | 15 | точные `record`/payload/`now`/id и `saveBatchCreates(entries, now)`; `record` — тот же объект в entries; `type` и `pair_count: 2`; нумерация от `max(pair_number)` плинтов этого бокса + 1, другие боксы игнорируются; плинты без пар → старт 0; `pair_count` 0/−5 → 1 пара при сыром значении в record; 101 → 100 пар; 2.5 → 3 пары; `NaN` → минимум 1 пара (исправление бага); после max 99 пары не создаются (исправление бага); max 95 + 10 пар → 96–99 (99 разрешён, 100 — нет); два последовательных `create` продолжают нумерацию; вход не мутируется; `db.transaction('rw', db.plints, db.pairs, db.outbox, db.meta, db.changeLog, callback)` с проверкой аргументов и порядка «transaction → чтение → saveBatchCreates → load»; `loading=true` на время создания, `false` после, `load` не вызван, пока `saveBatchCreates` pending |
+| `create` — ошибки | 8 | reject запроса плинтов бокса; reject `pairs.anyOf`; reject `saveBatchCreates`; reject `load` после сохранения (плинт и пара уже в store, `items` пусты); throw `generatePbId` для плинта (транзакция не начинается); throw `generatePbId` для пары (транзакция отклоняется); reject `db.transaction`; после ошибки `saveBatchCreates` guard `creating` сбрасывается — повторный `create` работает (`id-3`, новые транзакция/сохранение). Во всех случаях `loading=false` после ошибки |
+| Параллельные вызовы | 3 | два `load`: устаревший ответ перезаписывает свежие `items`, `loading=false` раньше времени (текущее поведение); повторный `create` во время первого `create`: `creating=true` → `undefined`, без новых `generatePbId`/транзакций/сохранений; `create` во время идущего `load` **не блокируется** (guard только `creating`) — создаёт запись, а затем незавершённый `load` перезаписывает `items` устаревшим результатом |
+| `update` | 8 | успех: `saveUpdate('plints', id, patch)` с 3 аргументами, затем `load`, возврат `undefined`, `items` обновляются; patch — тот же объект без добавленных полей; пустой патч и `undefined`; `pair_count` в патче сохраняется, но пары не пересоздаются/не удаляются; reject `saveUpdate`; reject `load` после сохранения (store обновлён, `items` старые); нет оптимистичного обновления, `loading=false` во время saveUpdate; пустой id |
+| `remove` | 8 | без пар: `pairs.where('plint').equals(id).count()`, `saveDelete('plints', id)`, затем `load`, возврат `undefined`, плинт исчезает; есть пары → ошибка с количеством, saveDelete/load не вызываются; ошибка подсчёта; reject `saveDelete`; reject `load` после удаления (store без плинта, `items` устарели); пустой id; несуществующий id; нет оптимистичного удаления, `loading=false` во время saveDelete |
+
+### Моки
+
+- `vi.mock('@/db')` — `db.plints.toArray()`, `db.plints.where('box').equals(box).toArray()`,
+  `db.pairs.where('plint').equals(plintId).toArray()/.count()`,
+  `db.pairs.where('plint').anyOf(ids).toArray()`, `db.transaction(...)`; таблицы-заглушки
+  `db.outbox`, `db.meta`, `db.changeLog`. In-memory `store.plints`/`store.pairs` через
+  `vi.hoisted` (`plintsByBoxToArray`, `pairsByPlintToArray`, `pairsByPlintCount`,
+  `pairsByPlintsToArray`, `plintsToArray`).
+- `vi.mock('@/utils/outbox')` — `saveBatchCreates` добавляет все записи в store,
+  `saveUpdate` сливает патч в плинт, `saveDelete` удаляет плинт.
+- `vi.mock('@/utils/id')` — `generatePbId` возвращает `id-1`, `id-2`, …
+- В `beforeEach` задано `h.transaction.mockReset().mockImplementation(async (..., callback) => { return await callback() })` —
+  мок вызывает переданный последним callback и пробрасывает его результат/ошибку.
+- Vue `ref`/`computed` — настоящие; `Date` — `vi.useFakeTimers({ toFake: ['Date'] })`
+  с `NOW = '2026-01-02T03:04:05.000Z'`, сброс в `afterEach`.
+- `deferred<T>()` — для проверки `loading`, guard и отсутствия оптимистичных изменений;
+  `flushPromises()` — чтобы дождаться асинхронных чтений перед `saveBatchCreates`/
+  `saveDelete`.
+
+### Самопроверка
+
+| Команда | Результат |
+|---|---|
+| `npx vitest run src/composables/usePlints.test.ts` | **56 passed** |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 247 warnings, exit 0 — зелёный |
+
+`eslint` по `usePlints.test.ts` — 0 ошибок, 0 предупреждений. `prettier --check` по
+новому файлу — чистый. Точечный прогон, typecheck и lint прошли с первого раза.
+`npm run test` в этой задаче не запускался (постановка просила точечный прогон,
+typecheck и lint); `npm run test`, как и ранее, требует разового расширения доступа
+из-за `EPERM` на `spawn` esbuild.
+
+### Наблюдения по актуальному исходнику (не исправлялись)
+
+1. **Guard `creating` не блокирует `create` во время `load()`.** Это соответствует
+   исправлению (guard отдельный), но означает, что `create` и `load` могут идти
+   одновременно и делить один `loading`: `loading` сбрасывается после create, хотя
+   более ранний `load` ещё ждёт; его устаревший ответ затем перезаписывает `items`.
+   Зафиксировано тестом.
+2. **`loading` при create выставляется вручную и сбрасывается в `finally`**; при
+   параллельном `load` возможны преждевременные `false`. `creating` наружу не
+   возвращается — UI не может отличить «идёт создание» от обычной загрузки.
+3. **`pair_count` в `record`/payload остаётся сырым** (`NaN`, `0`, `-5`, `101`, `2.5`),
+   а фактически пар создаётся 1 / 1 / 100 / 3 соответственно. Тесты фиксируют факт.
+4. **При лимите 99 создание завершается тихо:** плинт возвращается, пары не создаются,
+   ошибки/предупреждения нет. Тест фиксирует 0 пар и 1 вызов `generatePbId`.
+5. **`update` с `pair_count`** сохраняет поле, но пары не пересоздаёт и не удаляет.
+6. **`update`/`remove` не имеют guard'а и не выставляют `loading`/`creating`** —
+   повторный вызов возможен; `save*` + `load` не атомарны, при ошибке `load` после
+   успешного сохранения `items` устаревают.
+7. **Осталась гонка параллельных `load()`** (KNOWN-ISSUES № 5) — тест документирует.
+8. **Type Safety:** остались `as PlintRecord[]`, `as Record<string, any>`; не менялись.
+
+### Статус коммита: ЗАБЛОКИРОВАН pre-commit-хуком
+
+Попытка штатного коммита
+`test(usePlints): пересоздать тесты под guard creating и актуальные лимиты` отклонена:
+
+```
+ОТКЛОНЕНО: агенту разрешены только новые *.test.ts и docs/AGENT-LOG.md
+
+Правка существующих тестов (разрешено только добавление):
+  - src/composables/usePlints.test.ts
+```
+
+Причина: `src/composables/usePlints.test.ts` есть в HEAD (коммит `8cdb5b5`, вошёл в
+историю; текущий HEAD — `4e2bea7`). Пользователь удалил файл только в рабочем дереве —
+удаление не закоммичено. После пересоздания Git классифицирует файл как изменение
+(`M`), а не добавление (`A`). Хук разрешает только новые тесты
+(`git diff --cached --diff-filter=A`) и `docs/AGENT-LOG.md`, поэтому `CHANGED`
+содержит этот файл.
+
+Коммит **не создан**. `src/composables/usePlints.test.ts` и этот лог оставлены
+в индексе. Нужен `ALLOW_PROTECTED=1 git commit ...` от человека либо сначала
+закоммитить удаление файла. Агент `--no-verify`/`ALLOW_PROTECTED=1` не использовал.
