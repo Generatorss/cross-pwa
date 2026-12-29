@@ -1,4 +1,4 @@
-* {
+﻿* {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -14,8 +14,8 @@ body {
 }
 aside {
   width: 220px;
-  background: #1e293b;
-  color: #fff;
+  background: var(--sidebar-bg);
+  color: var(--sidebar-text-active);
   padding: 1rem;
   display: flex;
   flex-direction: column;
@@ -30,14 +30,14 @@ aside nav {
   gap: 0.5rem;
 }
 aside a {
-  color: #cbd5e1;
+  color: var(--sidebar-text);
   text-decoration: none;
   padding: 0.4rem 0.6rem;
   border-radius: 6px;
 }
 aside a.router-link-active {
-  background: #334155;
-  color: #fff;
+  background: var(--sidebar-hover);
+  color: var(--sidebar-text-active);
 }
 main {
   flex: 1;
@@ -50,7 +50,7 @@ main {
   align-items: center;
   gap: 0.75rem;
   padding: 0.5rem 1rem;
-  background: #fff;
+  background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
   min-height: 48px;
 }
@@ -64,7 +64,7 @@ main {
   font-size: 0.85rem;
 }
 .user-email {
-  color: #334155;
+  color: var(--text-primary);
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -81,16 +81,16 @@ main {
   color: var(--danger-text);
 }
 .role-editor {
-  background: #dbeafe;
+  background: var(--info-bg);
   color: var(--accent-color);
 }
 .role-viewer {
   background: var(--border-color);
-  color: #374151;
+  color: var(--text-muted);
 }
 .role-none {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-bg);
+  color: var(--warning-text);
 }
 .net-chip {
   display: flex;
@@ -122,8 +122,8 @@ main {
   background: currentColor;
 }
 .pending-badge {
-  background: #fbbf24;
-  color: #78350f;
+  background: var(--warning-accent);
+  color: var(--warning-text-dark);
   padding: 0.2rem 0.6rem;
   border-radius: 12px;
   font-size: 0.75rem;
@@ -144,7 +144,7 @@ main {
   width: min(760px, 100%);
   max-height: 85vh;
   overflow: auto;
-  background: #fff;
+  background: var(--bg-secondary);
   border-radius: 12px;
   padding: 1.25rem;
   display: flex;
@@ -161,13 +161,13 @@ main {
 .modal-heading button,
 .issue-actions button {
   padding: 0.4rem 0.65rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-medium);
   border-radius: 6px;
-  background: #fff;
+  background: var(--bg-secondary);
   cursor: pointer;
 }
 .sync-issue {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-light);
   border-radius: 8px;
   padding: 0.8rem;
   display: flex;
@@ -175,7 +175,7 @@ main {
   gap: 0.45rem;
 }
 .issue-status {
-  color: #b45309;
+  color: var(--text-orange);
   font-size: 0.85rem;
 }
 .sync-issue p {
@@ -190,20 +190,20 @@ main {
 }
 .logout-btn {
   padding: 0.25rem 0.6rem;
-  border: 1px solid #cbd5e1;
-  background: #fff;
+  border: 1px solid var(--border-medium);
+  background: var(--bg-secondary);
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.85rem;
 }
 .logout-btn:hover {
-  background: #f1f5f9;
+  background: var(--bg-hover);
 }
 .login-link {
   padding: 0.25rem 0.6rem;
   border: 1px solid var(--accent-color);
   background: var(--accent-color);
-  color: #fff;
+  color: var(--accent-text);
   border-radius: 6px;
   text-decoration: none;
   font-size: 0.85rem;
