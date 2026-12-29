@@ -75,6 +75,7 @@ export function useCableBatch(deps: CableBatchDeps) {
   }
 
   async function fillLegacyPairs(): Promise<void> {
+    if (legacyFilling.value) return
     const targets = deps.getLegacyCompanions().slice()
     if (!targets.length) return
     if (!confirm(`Добавить вторые жилы для ${targets.length} пар с одной подключённой жилой?`)) return
@@ -215,6 +216,7 @@ export function useCableBatch(deps: CableBatchDeps) {
   const batchCount = computed(() => batchPlan.value.items.reduce((sum, item) => sum + item.count, 0))
 
   async function submitBatch(): Promise<void> {
+    if (batchSaving.value) return
     if (!batch.value.from_plint) {
       alert('Выберите плинт «От»')
       return
