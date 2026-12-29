@@ -2060,3 +2060,36 @@ API > возвращает ровно шесть членов API`. Ожидае
   Первый вызов по-прежнему сбрасывает `deletingRows` в `finally`.
 - **Коммит журнала:** `docs(agent): зафиксировать guard удаления в useCableRows`
   (только `docs/AGENT-LOG.md`; `useCableRows.ts` оставлен в рабочем дереве).
+
+---
+
+## Guard от двойного клика в `useCableBatch`: `submitBatch()` и `fillLegacyPairs()`
+
+- **Изменён только:** `src/composables/useCableBatch.ts` (по прямому указанию
+  пользователя). Исходник **не закоммичен** — правку коммитит человек.
+- **Diff:** первыми строками обеих функций добавлено:
+  - `fillLegacyPairs()` — `if (legacyFilling.value) return` перед
+    `deps.getLegacyCompanions()`;
+  - `submitBatch()` — `if (batchSaving.value) return` перед проверкой
+    `batch.value.from_plint`.
+  Больше ничего не менялось: валидации, confirm'ы, `try/finally`, логика — как были.
+  Сигнатуры `Promise<void>` не менялись (ранний `return` даёт `undefined`/void).
+- **Прочитано:** `src/composables/useCableBatch.ts` (321 строка, функции
+  `fillLegacyPairs`/`submitBatch`).
+- **Проверки:**
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **632 passed (26 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+
+- `useCableBatch.test.ts` не менялся (39 тестов проходят); тесты на guard'ы —
+  отдельная задача. `npm run lint` в этой задаче не запускался (не входил в проверки).
+- **Наблюдения:** при `legacyFilling=true` повторный `fillLegacyPairs()` сразу
+  возвращает `undefined` (не вызывает `getLegacyCompanions`, confirm, `saveBatchCreates`);
+  при `batchSaving=true` повторный `submitBatch()` сразу возвращает `undefined`
+  (не показывает alert'ы валидации, не читает `batchPlan`, не вызывает
+  `saveBatchCreates`). Флаги разные и не блокируют друг друга; сбрасываются в `finally`.
+- **Коммит журнала:** `docs(agent): зафиксировать guard'ы submitBatch и fillLegacyPairs
+  в useCableBatch` (только `docs/AGENT-LOG.md`; `useCableBatch.ts` оставлен в рабочем
+  дереве).
