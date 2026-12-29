@@ -115,17 +115,18 @@ function netTitle() {
     <aside :class="{ open: sidebarOpen }">
       <h1>Кроссы</h1>
       <nav>
-        <RouterLink to="/">Главная</RouterLink>
-        <RouterLink to="/objects">Объекты</RouterLink>
-        <RouterLink to="/cables">Кабельные линии</RouterLink>
-        <RouterLink to="/lines">Линии</RouterLink>
-        <RouterLink to="/fault-types">Неисправности</RouterLink>
-        <RouterLink to="/journal">Журнал</RouterLink>
-        <RouterLink to="/settings">Настройки</RouterLink>
-        <RouterLink to="/audit">Журнал операций</RouterLink>
-        <RouterLink to="/scheme">Схема</RouterLink>
+        <RouterLink to="/" @click="sidebarOpen = false">Главная</RouterLink>
+        <RouterLink to="/objects" @click="sidebarOpen = false">Объекты</RouterLink>
+        <RouterLink to="/cables" @click="sidebarOpen = false">Кабельные линии</RouterLink>
+        <RouterLink to="/lines" @click="sidebarOpen = false">Линии</RouterLink>
+        <RouterLink to="/fault-types" @click="sidebarOpen = false">Неисправности</RouterLink>
+        <RouterLink to="/journal" @click="sidebarOpen = false">Журнал</RouterLink>
+        <RouterLink to="/settings" @click="sidebarOpen = false">Настройки</RouterLink>
+        <RouterLink to="/audit" @click="sidebarOpen = false">Журнал операций</RouterLink>
+        <RouterLink to="/scheme" @click="sidebarOpen = false">Схема</RouterLink>
       </nav>
     </aside>
+    <div v-if="sidebarOpen" class="sidebar-overlay" @click="sidebarOpen = false"></div>
     <main>
       <header class="topbar">
         <button class="menu-toggle" @click="sidebarOpen = !sidebarOpen">☰</button>
@@ -477,5 +478,16 @@ main {
 }
 .theme-toggle:hover {
   background: var(--border-color);
+}
+.sidebar-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 5;
+}
+@media (min-width: 769px) {
+  .sidebar-overlay {
+    display: none;
+  }
 }
 </style>
