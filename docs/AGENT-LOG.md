@@ -2031,3 +2031,32 @@ API > возвращает ровно шесть членов API`. Ожидае
   для экземпляра; `saving` не участвует в `openCreate`/`openEdit`/`cancelForm`.
 - **Коммит журнала:** `docs(agent): зафиксировать guard submit в useCableCoreForm`
   (только `docs/AGENT-LOG.md`; `useCableCoreForm.ts` оставлен в рабочем дереве).
+
+---
+
+## Guard от двойного клика в `useCableRows`: `removeSelectedRows()` и `removeCore()`
+
+- **Изменён только:** `src/composables/useCableRows.ts` (по прямому указанию
+  пользователя). Исходник **не закоммичен** — правку коммитит человек.
+- **Diff:** первыми строками обеих функций (до проверки `deps.isAdmin()`) добавлено
+  по `if (deletingRows.value) return`:
+  - `removeSelectedRows()` — в начало после сигнатуры;
+  - `removeCore(row)` — в начало после сигнатуры.
+  Больше ничего не менялось: alert'ы, confirm'ы, циклы, `try/finally`, `catch` — как были.
+  Сигнатуры `Promise<void>` не менялись (ранний `return` даёт `undefined`/void).
+- **Прочитано:** `src/composables/useCableRows.ts` (177 строк целиком).
+- **Проверки:**
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **632 passed (26 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+
+- `useCableRows.test.ts` не менялся (31 тест проходит); тесты на guard — отдельная
+  задача. `npm run lint` в этой задаче не запускался (не входил в проверки).
+- **Наблюдения:** при `deletingRows=true` повторный вызов любой из двух функций сразу
+  возвращает `undefined` — до проверки прав, alert'ов, confirm'ов и `saveDelete`.
+  Флаг общий для обеих функций: массовое удаление блокирует `removeCore` и наоборот.
+  Первый вызов по-прежнему сбрасывает `deletingRows` в `finally`.
+- **Коммит журнала:** `docs(agent): зафиксировать guard удаления в useCableRows`
+  (только `docs/AGENT-LOG.md`; `useCableRows.ts` оставлен в рабочем дереве).
