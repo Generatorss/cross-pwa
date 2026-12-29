@@ -2158,51 +2158,46 @@ API > возвращает ровно шесть членов API`. Ожидае
 
 ---
 
-## CSS-спиннеры в кнопках с флагами загрузки во view
+## Переключатель светлой/тёмной темы в `src/App.vue`
 
 Дата: 2026-12-29
 
-- **Прочитано:** `src/views/CableDetailView.vue` (606 строк целиком),
-  `src/views/CablesView.vue` (363 строки целиком), `src/views/UsersView.vue`
-  (366 строк целиком), `src/assets/global.css` (определение `.spinner`),
-  состояние git, хвост журнала.
-- **Изменены только:** `src/views/CableDetailView.vue`, `src/views/CablesView.vue`,
-  `src/views/UsersView.vue` (по прямому указанию пользователя). Исходники
-  **не закоммичены** — правки коммитит человек. Тесты не писались.
-- **Что сделано:**
-  - `CableDetailView.vue`:
-    - кнопка сохранения жилы (`:disabled="saving"`) — добавлен
-      `<span v-if="saving" class="spinner"></span>`;
-    - кнопка массового создания (`:disabled="batchSaving || batchCount === 0"`) —
-      добавлен `<span v-if="batchSaving" class="spinner"></span>`;
-    - кнопка `legacyFilling` («Дозаполнение…») — добавлен спиннер по `v-if="legacyFilling"`;
-    - кнопка `deletingRows` («Удаление…») — добавлен спиннер по `v-if="deletingRows"`;
-    - остальные элементы с `:disabled="deletingRows"` (чекбоксы и `.btn-link` «Удалить»)
-      не менялись: их текст при disabled не меняется.
-  - `CablesView.vue`: в кнопку сохранения добавлен спиннер; fallback-текст
-    заменён с «Создать» на «Добавить» согласно заданию.
-  - `UsersView.vue`: в кнопку сохранения добавлен спиннер, текст при `saving`
-    изменён с «Создание…» на «Сохранение…», fallback — с «Создать» на «Добавить».
-- **Отклонение от буквального сниппета:** в `UsersView.vue` нет состояния
-  `editingId` (форма только создаёт пользователей), поэтому ветка
-  `editingId ? 'Сохранить' : ...` не добавлялась — иначе `vue-tsc` упал бы.
-  Итог: `{{ saving ? 'Сохранение…' : 'Добавить' }}`.
-- **Форматирование:** строки оставлены однострочными, как в задании.
-  `npx prettier --check` предупреждает о длинных строках в `CableDetailView.vue`
-  и `CablesView.vue`; автоформат не применялся (в CI Prettier не запускается).
+- **Прочитано:** `src/App.vue` (441 строка целиком), `src/main.ts`,
+  `src/assets/theme.css`, `src/assets/global.css` (первые/последние строки),
+  `docs/AGENT-LOG.md` (хвост), состояние git.
+- **Изменён только:** `src/App.vue` (по прямому указанию пользователя). Исходник
+  **не закоммичен** — правку коммитит человек.
+- **Что добавлено:**
+  - в `<script setup>`: импорт `onMounted, ref, watch` из `vue`;
+    `const theme = ref<'light' | 'dark'>('light')`;
+    `onMounted` читает `localStorage.getItem('theme')` с fallback `'light'` и вызывает
+    `document.documentElement.setAttribute('data-theme', theme.value)`;
+    `watch(theme, ...)` обновляет `data-theme` и сохраняет значение в `localStorage`;
+    функция `toggleTheme()` переключает `light` ↔ `dark`;
+  - в `<header class="topbar">` сразу после `<div class="topbar-spacer"></div>` добавлена
+    кнопка `.theme-toggle` с `@click="toggleTheme"`, подсказкой и иконкой 🌙/☀️;
+  - в конце файла добавлен отдельный блок `<style scoped>` с правилами `.theme-toggle`
+    и `.theme-toggle:hover` (цвета через `--bg-secondary`, `--border-color`,
+    `--text-primary`).
+- **Решение по `scoped`:** существующий в `App.vue` большой блок `<style>` остался
+  без `scoped`, так как его ещё не удалили (предыдущий шаг только вынес копию в
+  `global.css`). Делать его `scoped` нельзя: селекторы `body` и `*` перестали бы
+  быть глобальными, а старые хардкод-цвета получили бы приоритет над `global.css`.
+  Поэтому стили переключателя вынесены в новый `<style scoped>` — Vue SFC допускает
+  несколько блоков `<style>`.
 - **Проверки:**
 
 | Команда | Результат |
 |---|---|
 | `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
 | `npm run test` | **632 passed (26 файлов)** — зелёный |
-| `npx eslint` по трём view | **0 errors**, 20 warnings (все старые) |
 
   `npm run test` запускался с разовым расширением доступа из-за `spawn EPERM` (esbuild)
-  в песочнице DSH. `npm run lint` (с `--fix`) не запускался.
-- **Другие файлы:** не изменялись. `src/assets/global.css` уже был изменён в рабочем
-  дереве до задачи (добавлен `.spinner`) — не тронут.
-- **Коммит журнала:** `docs(agent): зафиксировать спиннеры в кнопках view`
+  в песочнице DSH. `npm run lint` не запускался (в проверки не входил, скрипт делает
+  `--fix`). Тесты для UI-фичи не писались.
+- **Другие файлы:** не изменялись; `src/assets/global.css`, `src/assets/theme.css`,
+  `src/assets/responsive.css` и `src/main.ts` не тронуты.
+- **Коммит журнала:** `docs(agent): зафиксировать переключатель темы в App.vue`
   (только `docs/AGENT-LOG.md`).
 - **CI:** не проверен (push не выполнялся).
 - **Статус:** выполнено, проверки зелёные.
@@ -2279,46 +2274,100 @@ API > возвращает ровно шесть членов API`. Ожидае
 
 ---
 
-## Переключатель светлой/тёмной темы в `src/App.vue`
+## CSS-спиннеры в кнопках с флагами загрузки во view
 
 Дата: 2026-12-29
 
-- **Прочитано:** `src/App.vue` (441 строка целиком), `src/main.ts`,
-  `src/assets/theme.css`, `src/assets/global.css` (первые/последние строки),
-  `docs/AGENT-LOG.md` (хвост), состояние git.
-- **Изменён только:** `src/App.vue` (по прямому указанию пользователя). Исходник
-  **не закоммичен** — правку коммитит человек.
-- **Что добавлено:**
-  - в `<script setup>`: импорт `onMounted, ref, watch` из `vue`;
-    `const theme = ref<'light' | 'dark'>('light')`;
-    `onMounted` читает `localStorage.getItem('theme')` с fallback `'light'` и вызывает
-    `document.documentElement.setAttribute('data-theme', theme.value)`;
-    `watch(theme, ...)` обновляет `data-theme` и сохраняет значение в `localStorage`;
-    функция `toggleTheme()` переключает `light` ↔ `dark`;
-  - в `<header class="topbar">` сразу после `<div class="topbar-spacer"></div>` добавлена
-    кнопка `.theme-toggle` с `@click="toggleTheme"`, подсказкой и иконкой 🌙/☀️;
-  - в конце файла добавлен отдельный блок `<style scoped>` с правилами `.theme-toggle`
-    и `.theme-toggle:hover` (цвета через `--bg-secondary`, `--border-color`,
-    `--text-primary`).
-- **Решение по `scoped`:** существующий в `App.vue` большой блок `<style>` остался
-  без `scoped`, так как его ещё не удалили (предыдущий шаг только вынес копию в
-  `global.css`). Делать его `scoped` нельзя: селекторы `body` и `*` перестали бы
-  быть глобальными, а старые хардкод-цвета получили бы приоритет над `global.css`.
-  Поэтому стили переключателя вынесены в новый `<style scoped>` — Vue SFC допускает
-  несколько блоков `<style>`.
+- **Прочитано:** `src/views/CableDetailView.vue` (606 строк целиком),
+  `src/views/CablesView.vue` (363 строки целиком), `src/views/UsersView.vue`
+  (366 строк целиком), `src/assets/global.css` (определение `.spinner`),
+  состояние git, хвост журнала.
+- **Изменены только:** `src/views/CableDetailView.vue`, `src/views/CablesView.vue`,
+  `src/views/UsersView.vue` (по прямому указанию пользователя). Исходники
+  **не закоммичены** — правки коммитит человек. Тесты не писались.
+- **Что сделано:**
+  - `CableDetailView.vue`:
+    - кнопка сохранения жилы (`:disabled="saving"`) — добавлен
+      `<span v-if="saving" class="spinner"></span>`;
+    - кнопка массового создания (`:disabled="batchSaving || batchCount === 0"`) —
+      добавлен `<span v-if="batchSaving" class="spinner"></span>`;
+    - кнопка `legacyFilling` («Дозаполнение…») — добавлен спиннер по `v-if="legacyFilling"`;
+    - кнопка `deletingRows` («Удаление…») — добавлен спиннер по `v-if="deletingRows"`;
+    - остальные элементы с `:disabled="deletingRows"` (чекбоксы и `.btn-link` «Удалить»)
+      не менялись: их текст при disabled не меняется.
+  - `CablesView.vue`: в кнопку сохранения добавлен спиннер; fallback-текст
+    заменён с «Создать» на «Добавить» согласно заданию.
+  - `UsersView.vue`: в кнопку сохранения добавлен спиннер, текст при `saving`
+    изменён с «Создание…» на «Сохранение…», fallback — с «Создать» на «Добавить».
+- **Отклонение от буквального сниппета:** в `UsersView.vue` нет состояния
+  `editingId` (форма только создаёт пользователей), поэтому ветка
+  `editingId ? 'Сохранить' : ...` не добавлялась — иначе `vue-tsc` упал бы.
+  Итог: `{{ saving ? 'Сохранение…' : 'Добавить' }}`.
+- **Форматирование:** строки оставлены однострочными, как в задании.
+  `npx prettier --check` предупреждает о длинных строках в `CableDetailView.vue`
+  и `CablesView.vue`; автоформат не применялся (в CI Prettier не запускается).
 - **Проверки:**
 
 | Команда | Результат |
 |---|---|
 | `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
 | `npm run test` | **632 passed (26 файлов)** — зелёный |
+| `npx eslint` по трём view | **0 errors**, 20 warnings (все старые) |
 
   `npm run test` запускался с разовым расширением доступа из-за `spawn EPERM` (esbuild)
-  в песочнице DSH. `npm run lint` не запускался (в проверки не входил, скрипт делает
-  `--fix`). Тесты для UI-фичи не писались.
-- **Другие файлы:** не изменялись; `src/assets/global.css`, `src/assets/theme.css`,
-  `src/assets/responsive.css` и `src/main.ts` не тронуты.
-- **Коммит журнала:** `docs(agent): зафиксировать переключатель темы в App.vue`
+  в песочнице DSH. `npm run lint` (с `--fix`) не запускался.
+- **Другие файлы:** не изменялись. `src/assets/global.css` уже был изменён в рабочем
+  дереве до задачи (добавлен `.spinner`) — не тронут.
+- **Коммит журнала:** `docs(agent): зафиксировать спиннеры в кнопках view`
   (только `docs/AGENT-LOG.md`).
+- **CI:** не проверен (push не выполнялся).
+- **Статус:** выполнено, проверки зелёные.
+
+---
+
+## Адаптивная вёрстка в `src/assets/responsive.css`
+
+Дата: 2026-12-29
+
+- **Прочитано:** `src/assets/global.css` (259 строк), `src/views/CablesView.vue`
+  (363 строки целиком), классы форм/таблиц/модалок в `src/views/*.vue`,
+  `src/assets/theme.css`, `src/main.ts`, `index.html`, конфиг CI/Prettier.
+- **Изменён только:** `src/assets/responsive.css` (был пустым, 0 байт) — по прямому
+  указанию пользователя. Vue-файлы и `src/main.ts` не менялись. Файл **не закоммичен** —
+  правку коммитит человек. Тесты не писались.
+- **Содержимое:**
+  - `html, body { overflow-x: hidden; max-width: 100vw; }`;
+  - `#app, .app-layout, .content` — `min-width: 0; max-width: 100%`;
+  - `< 768px`: `.content` padding `0.75rem`; таблицы `display: block; overflow-x: auto;
+    white-space: nowrap`; `.create-form`, `.form-actions` и другие формы/панели —
+    колонка + `width: 100%`; текстовые поля/селекты/кнопки — `width: 100%`
+    (чекбоксы и радиокнопки исключены); модалки: `.modal-backdrop` padding `0.5rem`,
+    `.sync-issues-modal`/`.admin-modal` `width: 95vw; max-height: 90vh`;
+  - 480–768px и <480px: отдельные уточнения отступов/переносов топбара;
+  - 768–1024px: `.content` padding `1.25rem`, таблицы со скроллом, flex-панели с переносом;
+  - 1024–1440px: `.content` padding `1.75rem`;
+  - >1440px: `.content { width: 100%; max-width: 1600px; margin: 0 auto; padding: 2rem; }`;
+  - фоны/границы — через `--bg-secondary`, `--border-color`, `--text-primary`.
+- **Важно:** `src/assets/responsive.css` пока **не импортируется** в `src/main.ts`
+  (там подключены только `theme.css` и `global.css`). По условию задачи менялся только
+  CSS, поэтому импорт не добавлял. Чтобы стили заработали, человеку нужно добавить
+  `import './assets/responsive.css'` после `import './assets/global.css'`.
+- **Проверки:**
+
+| Команда | Результат |
+|---|---|
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run test` | **632 passed (26 файлов)** — зелёный |
+| `npx prettier --check src/assets/responsive.css` | чисто |
+
+  `npm run test` запускался с разовым расширением доступа из-за `spawn EPERM` (esbuild)
+  в песочнице DSH. `npm run lint` не запускался. Тесты не писались.
+- **Другие файлы:** `src/assets/global.css` уже был изменён в рабочем дереве до задачи
+  (`.spinner`) — не тронут; Vue-файлы, `theme.css`, `main.ts` не менялись.
+- **Коммит журнала:** `docs(agent): зафиксировать адаптивную вёрстку в responsive.css`
+  (только `docs/AGENT-LOG.md`).
+- **Примечание:** заодно исправлен порядок последних четырёх разделов журнала
+  (вынос стилей → переключатель темы → замена цветов → спиннеры → адаптивность);
+  содержимое разделов не менялось.
 - **CI:** не проверен (push не выполнялся).
 - **Статус:** выполнено, проверки зелёные.
