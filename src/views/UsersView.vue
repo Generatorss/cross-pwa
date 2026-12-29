@@ -216,7 +216,7 @@ async function removeUser(user: UserRecord) {
         </label>
 
         <button type="submit" class="btn-primary" :disabled="saving">
-          {{ saving ? 'Создание…' : 'Создать' }}
+          <span v-if="saving" class="spinner"></span>{{ saving ? 'Сохранение…' : 'Добавить' }}
         </button>
       </form>
 

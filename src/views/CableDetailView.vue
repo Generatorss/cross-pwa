@@ -157,7 +157,7 @@ onMounted(load)
           title="Добавить вторые жилы на пары, где сейчас подключено только по одной"
           @click="fillLegacyPairs"
         >
-          {{ legacyFilling ? 'Дозаполнение…' : `Дозаполнить пары (+${legacyCompanions.length})` }}
+          <span v-if="legacyFilling" class="spinner"></span>{{ legacyFilling ? 'Дозаполнение…' : `Дозаполнить пары (+${legacyCompanions.length})` }}
         </button>
         <button v-if="canEdit()" class="btn-primary" @click="openCreate">+ Жила</button>
         <button v-if="canEdit()" class="btn-primary" @click="openBatchCreate">
@@ -169,7 +169,7 @@ onMounted(load)
           :disabled="deletingRows"
           @click="removeSelectedRows"
         >
-          {{ deletingRows ? 'Удаление…' : `Удалить выбранные (${selectedCoreIds.length})` }}
+          <span v-if="deletingRows" class="spinner"></span>{{ deletingRows ? 'Удаление…' : `Удалить выбранные (${selectedCoreIds.length})` }}
         </button>
       </div>
     </div>
@@ -227,7 +227,7 @@ onMounted(load)
       </div>
       <div class="form-actions">
         <button type="submit" class="btn-primary" :disabled="saving">
-          {{ saving ? 'Сохранение…' : editingId ? 'Сохранить' : 'Добавить' }}
+          <span v-if="saving" class="spinner"></span>{{ saving ? 'Сохранение…' : editingId ? 'Сохранить' : 'Добавить' }}
         </button>
         <button type="button" class="btn-ghost" @click="cancelForm">Отмена</button>
       </div>
@@ -313,7 +313,7 @@ onMounted(load)
       <p v-if="batchPlan.error" class="batch-error">{{ batchPlan.error }}</p>
       <div class="form-actions">
         <button type="submit" class="btn-primary" :disabled="batchSaving || batchCount === 0">
-          {{ batchSaving ? 'Сохранение…' : `Создать ${batchCount} жил` }}
+          <span v-if="batchSaving" class="spinner"></span>{{ batchSaving ? 'Сохранение…' : `Создать ${batchCount} жил` }}
         </button>
         <button type="button" class="btn-ghost" @click="showBatchForm = false">Отмена</button>
       </div>

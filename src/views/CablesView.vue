@@ -225,7 +225,7 @@ function openCable(id: string) {
         <option v-for="c in cabinetOptions" :key="c.id" :value="c.id">{{ c.label }}</option>
       </select>
       <button type="submit" class="btn-primary" :disabled="saving">
-        {{ saving ? 'Сохранение…' : editingId ? 'Сохранить' : 'Создать' }}
+        <span v-if="saving" class="spinner"></span>{{ saving ? 'Сохранение…' : editingId ? 'Сохранить' : 'Добавить' }}
       </button>
     </form>
 
