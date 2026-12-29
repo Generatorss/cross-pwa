@@ -1,5 +1,7 @@
 import { createApp } from 'vue'
 import App from './App.vue'
+import './assets/theme.css'
+import './assets/global.css'
 import router from './router'
 import { pb } from '@/api/pocketbase'
 import { switchUserDatabase } from '@/db'
