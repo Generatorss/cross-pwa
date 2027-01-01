@@ -5,7 +5,9 @@ import type {
   Rack,
   Box,
   Plint,
-  Pair,
+  PairRecord,
+  StoredPairRecord,
+  EventRecord,
   Cable,
   Core,
   CrossConnection,
@@ -19,7 +21,7 @@ import type {
 import { dedupeCores, type CoreLike } from './migrations/dedupeCores'
 
 // Экспортируем типы, чтобы другие файлы могли импортировать их из '@/db'
-export type { ChangeLogEntry, ChangeLogOp }
+export type { ChangeLogEntry, ChangeLogOp, PairRecord, EventRecord }
 
 export type OutboxStatus = 'pending' | 'processing' | 'conflicted' | 'failed'
 export type OutboxOperation = 'create' | 'update' | 'delete'
@@ -47,7 +49,8 @@ export class CrossDB extends Dexie {
   racks!: Table<Rack, string>
   boxes!: Table<Box, string>
   plints!: Table<Plint, string>
-  pairs!: Table<Pair, string>
+  pairs!: Table<StoredPairRecord, string>
+  events!: Table<EventRecord, string>
   cables!: Table<Cable, string>
   cores!: Table<Core, string>
   cross_connections!: Table<CrossConnection, string>
@@ -157,7 +160,7 @@ export class CrossDB extends Dexie {
     })
 	
 	// v12 — шаблоны Excel для журнала: метаданные + кэш файлов для офлайн.
-	this.version(12).stores({
+    this.version(12).stores({
 		templates: 'id, name, type, is_default, updated',
 	})
 	
@@ -183,6 +186,29 @@ export class CrossDB extends Dexie {
         } catch (e) {
           console.error('v11 migration:', e)
         }
+      })
+
+    // v13 — новая модель пары (local_index, display_number, cableId) и журнал событий.
+    this.version(13)
+      .stores({
+        pairs: 'id, plint, display_number, local_index, cableId, line, cable_connected, updated',
+        events:
+          'id, entityType, entityId, eventType, occurredAt, userId, [entityType+entityId]',
+      })
+      .upgrade(async (tx) => {
+        // Переносим легаси-номер пары в display_number и вычисляем внутренний
+        // индекс на плинте. Само поле pair_number остаётся для старых клиентов.
+        await tx
+          .table('pairs')
+          .toCollection()
+          .modify((pair: any) => {
+            if (pair.display_number === undefined) {
+              pair.display_number = Number(pair.pair_number ?? 0)
+            }
+            if (pair.local_index === undefined) {
+              pair.local_index = (Number(pair.display_number) % 10) + 1
+            }
+          })
       })
   }
 }

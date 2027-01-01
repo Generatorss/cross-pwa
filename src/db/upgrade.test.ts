@@ -120,11 +120,37 @@ describe('апгрейд локальной БД: данные не теряют
     db.close()
   })
 
+  it('с v7 переносит pair_number в display_number и вычисляет local_index', async () => {
+    const name = nextName()
+    const old = legacyDb(name, 7)
+    await old.open()
+    await old.table('pairs').bulkAdd([
+      { id: 'p0', plint: 'pl1', pair_number: 0, updated: TS },
+      { id: 'p14', plint: 'pl2', pair_number: 14, updated: TS },
+    ])
+    old.close()
+
+    const db = new CrossDB(name)
+    await db.open()
+
+    const p0 = await db.pairs.get('p0')
+    expect(p0?.display_number).toBe(0)
+    expect(p0?.local_index).toBe(1)
+    expect(p0?.pair_number).toBe(0)
+
+    const p14 = await db.pairs.get('p14')
+    expect(p14?.display_number).toBe(14)
+    expect(p14?.local_index).toBe(5)
+    expect(p14?.pair_number).toBe(14)
+    db.close()
+  })
+
   it('новая БД создаётся без ошибок', async () => {
     const db = new CrossDB(nextName())
     await db.open()
     expect(await db.cores.count()).toBe(0)
-    expect(db.verno).toBe(12)
+    expect(db.verno).toBe(13)
+    expect(await db.events.count()).toBe(0)
     db.close()
   })
 })

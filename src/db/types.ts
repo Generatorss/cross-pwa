@@ -62,14 +62,38 @@ export interface Plint {
   updated?: string
 }
 
-export interface Pair {
+export interface PairRecord {
   id: string
   plint: string
-  pair_number: number
+  local_index: number
+  display_number: number
+  cableId?: string
   line?: string
   cable_connected?: boolean | string
   created?: string
   updated?: string
+}
+
+/**
+ * @deprecated Легаси-представление записи пары: pair_number — старое имя
+ * display_number. Тип нужен только для совместимости с ещё не переведёнными
+ * UI/composable; новые записи должны использовать PairRecord.
+ */
+export type StoredPairRecord = PairRecord & { pair_number: number }
+
+/** @deprecated Используйте PairRecord. */
+export type Pair = StoredPairRecord
+
+export interface EventRecord {
+  id: string
+  entityType: 'pair' | 'plint' | 'box' | 'cabinet'
+  entityId: string
+  eventType: 'cross' | 'measure' | 'maintenance' | 'repair'
+  occurredAt: string
+  userId?: string
+  title: string
+  details?: string
+  attachments?: string[]
 }
 
 export interface Cable {
