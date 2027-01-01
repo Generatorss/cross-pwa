@@ -51,7 +51,7 @@ export function usePlints() {
         if (otherPlintIds.length > 0) {
           const existingPairs = await db.pairs.where('plint').anyOf(otherPlintIds).toArray()
           if (existingPairs.length > 0) {
-            startNumber = Math.max(...existingPairs.map((p) => p.pair_number)) + 1
+            startNumber = Math.max(...existingPairs.map((p) => p.display_number)) + 1
           }
         }
 
@@ -67,17 +67,19 @@ export function usePlints() {
         }> = [{ collection: 'plints', record, payload: { ...data, id } }]
 
         for (let i = 0; i < pairCount; i++) {
-          const pairNumber = startNumber + i
+          const displayNumber = startNumber + i
 
-          // Жесткое ограничение: pair_number не может быть больше 99
-          if (pairNumber > 99) break
+          // Жесткое ограничение: display_number не может быть больше 99
+          if (displayNumber > 99) break
 
           const pairId = generatePbId()
           const label = `${data.number}-${i}`
+          const localIndex = (displayNumber % 10) + 1
           const pairRecord = {
             id: pairId,
             plint: id,
-            pair_number: pairNumber,
+            display_number: displayNumber,
+            local_index: localIndex,
             label,
             line: null,
             cable_connected: false,
@@ -90,7 +92,8 @@ export function usePlints() {
             payload: {
               id: pairId,
               plint: id,
-              pair_number: pairNumber,
+              display_number: displayNumber,
+              local_index: localIndex,
               label,
               line: null,
               cable_connected: false,

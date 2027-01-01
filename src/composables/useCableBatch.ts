@@ -39,7 +39,11 @@ export function useCableBatch(deps: CableBatchDeps) {
   async function reloadFromPlintPairs(): Promise<void> {
     if (batch.value.from_plint) {
       const pairs = await db.pairs.where('plint').equals(batch.value.from_plint).toArray()
-      pairs.sort((a, b) => Number(a.pair_number || 0) - Number(b.pair_number || 0))
+      pairs.sort(
+        (a, b) =>
+          Number(a.display_number || 0) - Number(b.display_number || 0) ||
+          Number(a.local_index || 0) - Number(b.local_index || 0)
+      )
       fromPlintPairs.value = pairs
     } else {
       fromPlintPairs.value = []
@@ -49,7 +53,11 @@ export function useCableBatch(deps: CableBatchDeps) {
   async function reloadToPlintPairs(): Promise<void> {
     if (batch.value.to_plint) {
       const pairs = await db.pairs.where('plint').equals(batch.value.to_plint).toArray()
-      pairs.sort((a, b) => Number(a.pair_number || 0) - Number(b.pair_number || 0))
+      pairs.sort(
+        (a, b) =>
+          Number(a.display_number || 0) - Number(b.display_number || 0) ||
+          Number(a.local_index || 0) - Number(b.local_index || 0)
+      )
       toPlintPairs.value = pairs
     } else {
       toPlintPairs.value = []
@@ -121,8 +129,8 @@ export function useCableBatch(deps: CableBatchDeps) {
     if (!batch.value.from_plint || !fromPlintPairs.value.length) return { items: [], error: '' }
     const fromRange = fromPlintPairs.value.filter(
       (p) =>
-        Number(p.pair_number) >= batch.value.from_start &&
-        Number(p.pair_number) <= batch.value.from_end
+        Number(p.display_number) >= batch.value.from_start &&
+        Number(p.display_number) <= batch.value.from_end
     )
     if (!fromRange.length) return { items: [], error: 'В диапазоне «От» нет пар' }
 
@@ -131,15 +139,15 @@ export function useCableBatch(deps: CableBatchDeps) {
     if (batch.value.to_plint) {
       const toRangeAll = toPlintPairs.value
       if (batch.value.to_start === batch.value.to_end) {
-        const target = toRangeAll.find((p) => Number(p.pair_number) === batch.value.to_start)
+        const target = toRangeAll.find((p) => Number(p.display_number) === batch.value.to_start)
         if (!target) return { items: [], error: 'Пара «К» не найдена' }
         toAssignments = fromRange.map(() => target.id)
         toRange = [target]
       } else {
         toRange = toRangeAll.filter(
           (p) =>
-            Number(p.pair_number) >= batch.value.to_start &&
-            Number(p.pair_number) <= batch.value.to_end
+            Number(p.display_number) >= batch.value.to_start &&
+            Number(p.display_number) <= batch.value.to_end
         )
         if (toRange.length !== fromRange.length) {
           return {

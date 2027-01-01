@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MAX_CORES_PER_PAIR } from '@/utils/cableAccounting'
+import type { PairRecord } from '@/db'
 
 // useCableBatch.ts импортирует '@/db', '@/utils/outbox', '@/utils/id' — мокаем их.
 // ref/computed/watch Vue — настоящие: проверяем реактивность и watcher-побочные эффекты.
@@ -20,7 +21,7 @@ vi.mock('@/utils/id', () => ({ generatePbId: h.generatePbId }))
 
 import { useCableBatch, type CableBatchDeps } from './useCableBatch'
 
-type PairData = { id: string; pair_number?: number }
+type PairData = Partial<PairRecord> & { id: string }
 type CoreData = { id?: string; core_number?: number | string; from_pair?: string; to_pair?: string }
 
 const confirmMock = vi.fn<(message?: string) => boolean>()
@@ -172,10 +173,10 @@ describe('useCableBatch: начальное состояние и openBatchCreat
 })
 
 describe('useCableBatch: reloadFromPlintPairs / reloadToPlintPairs', () => {
-  it('reloadFromPlintPairs загружает пары и сортирует по pair_number (без номера → 0)', async () => {
+  it('reloadFromPlintPairs загружает пары и сортирует по display_number (без номера → 0)', async () => {
     h.pairsByPlint.set('from-1', [
-      { id: 'p10', pair_number: 10 },
-      { id: 'p2', pair_number: 2 },
+      { id: 'p10', display_number: 10, local_index: 1, cableId: 'cable-1' },
+      { id: 'p2', display_number: 2, local_index: 3 },
       { id: 'pnone' },
     ])
     const api = useCableBatch(makeDeps())
@@ -198,10 +199,10 @@ describe('useCableBatch: reloadFromPlintPairs / reloadToPlintPairs', () => {
     expect(h.pairsWhere).not.toHaveBeenCalled()
   })
 
-  it('reloadToPlintPairs загружает пары и сортирует по pair_number', async () => {
+  it('reloadToPlintPairs загружает пары и сортирует по display_number', async () => {
     h.pairsByPlint.set('to-1', [
-      { id: 't5', pair_number: 5 },
-      { id: 't1', pair_number: 1 },
+      { id: 't5', display_number: 5 },
+      { id: 't1', display_number: 1 },
     ])
     const api = useCableBatch(makeDeps())
     api.batch.value.to_plint = 'to-1'
@@ -224,7 +225,7 @@ describe('useCableBatch: reloadFromPlintPairs / reloadToPlintPairs', () => {
   })
 
   it('reloadFromPlintPairs пробрасывает ошибку БД', async () => {
-    h.pairsByPlint.set('from-1', [{ id: 'p1', pair_number: 1 }])
+    h.pairsByPlint.set('from-1', [{ id: 'p1', display_number: 1 }])
     const api = useCableBatch(makeDeps())
     api.batch.value.from_plint = 'from-1'
     await flushPromises()
@@ -236,7 +237,7 @@ describe('useCableBatch: reloadFromPlintPairs / reloadToPlintPairs', () => {
 
 describe('useCableBatch: watcher-ы plint → пары', () => {
   it('первое заполнение from_plint не сбрасывает from_start/from_end', async () => {
-    h.pairsByPlint.set('p1', [{ id: 'a', pair_number: 1 }])
+    h.pairsByPlint.set('p1', [{ id: 'a', display_number: 1 }])
     const api = useCableBatch(makeDeps())
     api.batch.value.from_start = 1
     api.batch.value.from_end = 2
@@ -250,8 +251,8 @@ describe('useCableBatch: watcher-ы plint → пары', () => {
   })
 
   it('повторная смена from_plint сбрасывает from_start/from_end и загружает новые пары', async () => {
-    h.pairsByPlint.set('p1', [{ id: 'a', pair_number: 1 }])
-    h.pairsByPlint.set('p2', [{ id: 'b', pair_number: 2 }])
+    h.pairsByPlint.set('p1', [{ id: 'a', display_number: 1 }])
+    h.pairsByPlint.set('p2', [{ id: 'b', display_number: 2 }])
     const api = useCableBatch(makeDeps())
     api.batch.value.from_plint = 'p1'
     await flushPromises()
@@ -268,10 +269,10 @@ describe('useCableBatch: watcher-ы plint → пары', () => {
 
   it('смена to_plint загружает и сортирует пары, повторная — сбрасывает to_start/to_end', async () => {
     h.pairsByPlint.set('t1', [
-      { id: 't-b', pair_number: 5 },
-      { id: 't-a', pair_number: 1 },
+      { id: 't-b', display_number: 5 },
+      { id: 't-a', display_number: 1 },
     ])
-    h.pairsByPlint.set('t2', [{ id: 't-c', pair_number: 3 }])
+    h.pairsByPlint.set('t2', [{ id: 't-c', display_number: 3 }])
     const api = useCableBatch(makeDeps())
     api.batch.value.to_plint = 't1'
     await flushPromises()
@@ -292,7 +293,7 @@ describe('useCableBatch: buildBatchPlan — пустые данные и диа�
   it('без from_plint возвращает пустой план с пустой ошибкой', async () => {
     const { api } = await makePlanApi({
       fromPlint: '',
-      fromPairs: [{ id: 'f1', pair_number: 1 }],
+      fromPairs: [{ id: 'f1', display_number: 1 }],
       fromStart: 1,
       fromEnd: 1,
     })
@@ -307,8 +308,8 @@ describe('useCableBatch: buildBatchPlan — пустые данные и диа�
   it('в диапазоне «От» нет пар → ошибка', async () => {
     const { api } = await makePlanApi({
       fromPairs: [
-        { id: 'f1', pair_number: 1 },
-        { id: 'f2', pair_number: 2 },
+        { id: 'f1', display_number: 1 },
+        { id: 'f2', display_number: 2 },
       ],
       fromStart: 3,
       fromEnd: 4,
@@ -317,9 +318,9 @@ describe('useCableBatch: buildBatchPlan — пустые данные и диа�
   })
 
   it('без to_plint: выдаёт по каждой паре «От» её свободные слоты, нулевые пропускает', async () => {
-    const f1: PairData = { id: 'f1', pair_number: 1 }
-    const f2: PairData = { id: 'f2', pair_number: 2 }
-    const f3: PairData = { id: 'f3', pair_number: 3 }
+    const f1: PairData = { id: 'f1', display_number: 1 }
+    const f2: PairData = { id: 'f2', display_number: 2 }
+    const f3: PairData = { id: 'f3', display_number: 3 }
     const free: Record<string, number> = { f1: 2, f2: 0, f3: 1 }
     const { api } = await makePlanApi({
       fromPairs: [f1, f2, f3],
@@ -340,7 +341,7 @@ describe('useCableBatch: buildBatchPlan — пустые данные и диа�
 
   it('без to_plint и все пары заполнены → общая ошибка о свободных контактах', async () => {
     const { api } = await makePlanApi({
-      fromPairs: [{ id: 'f1', pair_number: 1 }],
+      fromPairs: [{ id: 'f1', display_number: 1 }],
       fromStart: 1,
       fromEnd: 1,
       deps: { pairFreeSlots: () => 0 },
@@ -354,8 +355,8 @@ describe('useCableBatch: buildBatchPlan — пустые данные и диа�
   it('computed batchPlan/batchCount реагируют на изменение диапазона', async () => {
     const { api } = await makePlanApi({
       fromPairs: [
-        { id: 'f1', pair_number: 1 },
-        { id: 'f2', pair_number: 2 },
+        { id: 'f1', display_number: 1 },
+        { id: 'f2', display_number: 2 },
       ],
       fromStart: 1,
       fromEnd: 1,
@@ -373,11 +374,11 @@ describe('useCableBatch: buildBatchPlan — пустые данные и диа�
 describe('useCableBatch: buildBatchPlan — одна цель «К» (to_start = to_end)', () => {
   const base = (deps: Partial<CableBatchDeps>, toStart = 10, toPairNumber = toStart) =>
     makePlanApi({
-      fromPairs: [{ id: 'f1', pair_number: 1 }],
+      fromPairs: [{ id: 'f1', display_number: 1 }],
       fromStart: 1,
       fromEnd: 1,
       toPlint: 'to',
-      toPairs: [{ id: 't1', pair_number: toPairNumber }],
+      toPairs: [{ id: 't1', display_number: toPairNumber }],
       toStart,
       toEnd: toStart,
       deps,
@@ -405,14 +406,14 @@ describe('useCableBatch: buildBatchPlan — одна цель «К» (to_start =
   })
 
   it('суммарно свободных слотов «От» больше, чем у цели → ошибка', async () => {
-    const f1: PairData = { id: 'f1', pair_number: 1 }
-    const f2: PairData = { id: 'f2', pair_number: 2 }
+    const f1: PairData = { id: 'f1', display_number: 1 }
+    const f2: PairData = { id: 'f2', display_number: 2 }
     const { api } = await makePlanApi({
       fromPairs: [f1, f2],
       fromStart: 1,
       fromEnd: 2,
       toPlint: 'to',
-      toPairs: [{ id: 't1', pair_number: 10 }],
+      toPairs: [{ id: 't1', display_number: 10 }],
       toStart: 10,
       toEnd: 10,
       deps: { pairFreeSlots: (id) => (id === 'f1' ? 2 : id === 'f2' ? 1 : 2) },
@@ -424,15 +425,15 @@ describe('useCableBatch: buildBatchPlan — одна цель «К» (to_start =
   })
 
   it('успех: пары «От» с free>0 идут в одну цель, free=0 пропускается, счётчики — их free', async () => {
-    const f1: PairData = { id: 'f1', pair_number: 1 }
-    const f2: PairData = { id: 'f2', pair_number: 2 }
-    const f3: PairData = { id: 'f3', pair_number: 3 }
+    const f1: PairData = { id: 'f1', display_number: 1 }
+    const f2: PairData = { id: 'f2', display_number: 2 }
+    const f3: PairData = { id: 'f3', display_number: 3 }
     const { api } = await makePlanApi({
       fromPairs: [f1, f2, f3],
       fromStart: 1,
       fromEnd: 3,
       toPlint: 'to',
-      toPairs: [{ id: 't1', pair_number: 10 }],
+      toPairs: [{ id: 't1', display_number: 10 }],
       toStart: 10,
       toEnd: 10,
       deps: {
@@ -454,16 +455,16 @@ describe('useCableBatch: buildBatchPlan — диапазон «К» и пере�
   it('длины диапазонов «К» и «От» не совпадают → ошибка', async () => {
     const { api } = await makePlanApi({
       fromPairs: [
-        { id: 'f1', pair_number: 1 },
-        { id: 'f2', pair_number: 2 },
+        { id: 'f1', display_number: 1 },
+        { id: 'f2', display_number: 2 },
       ],
       fromStart: 1,
       fromEnd: 2,
       toPlint: 'to',
       toPairs: [
-        { id: 't1', pair_number: 1 },
-        { id: 't2', pair_number: 2 },
-        { id: 't3', pair_number: 3 },
+        { id: 't1', display_number: 1 },
+        { id: 't2', display_number: 2 },
+        { id: 't3', display_number: 3 },
       ],
       toStart: 1,
       toEnd: 3,
@@ -475,18 +476,18 @@ describe('useCableBatch: buildBatchPlan — диапазон «К» и пере�
   })
 
   it('диапазоны совпадают по длине: count = min(free «От», free «К»), нулевые пропускаются', async () => {
-    const f1: PairData = { id: 'f1', pair_number: 1 }
-    const f2: PairData = { id: 'f2', pair_number: 2 }
-    const f3: PairData = { id: 'f3', pair_number: 3 }
+    const f1: PairData = { id: 'f1', display_number: 1 }
+    const f2: PairData = { id: 'f2', display_number: 2 }
+    const f3: PairData = { id: 'f3', display_number: 3 }
     const { api } = await makePlanApi({
       fromPairs: [f1, f2, f3],
       fromStart: 1,
       fromEnd: 3,
       toPlint: 'to',
       toPairs: [
-        { id: 't1', pair_number: 5 },
-        { id: 't2', pair_number: 6 },
-        { id: 't3', pair_number: 7 },
+        { id: 't1', display_number: 5 },
+        { id: 't2', display_number: 6 },
+        { id: 't3', display_number: 7 },
       ],
       toStart: 5,
       toEnd: 7,
@@ -506,8 +507,8 @@ describe('useCableBatch: buildBatchPlan — диапазон «К» и пере�
 
   it('один и тот же плинт «От» и «К» с пересечением пар → ошибка', async () => {
     const shared: PairData[] = [
-      { id: 'p1', pair_number: 1 },
-      { id: 'p2', pair_number: 2 },
+      { id: 'p1', display_number: 1 },
+      { id: 'p2', display_number: 2 },
     ]
     const { api } = await makePlanApi({
       fromPlint: 'same',
@@ -540,7 +541,7 @@ describe('useCableBatch: submitBatch', () => {
 
   it('ошибка плана (нет пар в диапазоне): alert с текстом планa, без сохранения', async () => {
     const { api } = await makePlanApi({
-      fromPairs: [{ id: 'f1', pair_number: 1 }],
+      fromPairs: [{ id: 'f1', display_number: 1 }],
       fromStart: 5,
       fromEnd: 5,
     })
@@ -572,9 +573,9 @@ describe('useCableBatch: submitBatch', () => {
           finishSave = resolve
         })
     )
-    const f1: PairData = { id: 'f1', pair_number: 1 }
-    const f2: PairData = { id: 'f2', pair_number: 2 }
-    const f3: PairData = { id: 'f3', pair_number: 3 }
+    const f1: PairData = { id: 'f1', display_number: 1 }
+    const f2: PairData = { id: 'f2', display_number: 2 }
+    const f3: PairData = { id: 'f3', display_number: 3 }
     h.generatePbId
       .mockReturnValueOnce('core-id-1')
       .mockReturnValueOnce('core-id-2')
@@ -668,13 +669,13 @@ describe('useCableBatch: submitBatch', () => {
   })
 
   it('успех с целью «К»: to_pair в record/payload равен id цели', async () => {
-    const f1: PairData = { id: 'f1', pair_number: 1 }
+    const f1: PairData = { id: 'f1', display_number: 1 }
     const { api, deps } = await makePlanApi({
       fromPairs: [f1],
       fromStart: 1,
       fromEnd: 1,
       toPlint: 'to',
-      toPairs: [{ id: 't1', pair_number: 10 }],
+      toPairs: [{ id: 't1', display_number: 10 }],
       toStart: 10,
       toEnd: 10,
       deps: { pairFreeSlots: () => 1 },
@@ -694,7 +695,7 @@ describe('useCableBatch: submitBatch', () => {
   it('ошибка saveBatchCreates: alert «Ошибка: …», форма остаётся открытой, reload не вызывается', async () => {
     h.saveBatchCreates.mockRejectedValue(new Error('сбой сохранения'))
     const { api, deps } = await makePlanApi({
-      fromPairs: [{ id: 'f1', pair_number: 1 }],
+      fromPairs: [{ id: 'f1', display_number: 1 }],
       fromStart: 1,
       fromEnd: 1,
       deps: { pairFreeSlots: () => 1 },
@@ -714,7 +715,7 @@ describe('useCableBatch: submitBatch', () => {
       throw new Error('reload fail')
     })
     const { api } = await makePlanApi({
-      fromPairs: [{ id: 'f1', pair_number: 1 }],
+      fromPairs: [{ id: 'f1', display_number: 1 }],
       fromStart: 1,
       fromEnd: 1,
       deps: { pairFreeSlots: () => 1, reload },

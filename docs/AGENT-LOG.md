@@ -2147,3 +2147,51 @@ API > возвращает ровно шесть членов API`. Ожидае
 - **Коммит:** агентом не выполнялся. В рабочем дереве уже были посторонние
   изменения `.env.example` и `package-lock.json` — они не относятся к задаче.
 - **CI:** не проверялся, push не выполнялся.
+
+---
+
+## Рефакторинг composables под новую схему Pair
+
+- **Задача:** перевести composables, работающие с парами, с `pair_number` на
+  `display_number`, использовать `local_index`/`cableId` там, где это применимо
+  (временное исключение из `AGENTS.md`).
+- **Найдено прочитанным:** `src/composables/usePlints.ts` (целиком),
+  `src/composables/useCableBatch.ts` (целиком), `src/composables/useCross.ts`
+  (не содержит обращений к полям пары), `useCableCoreForm.ts` (работает с
+  `cableId` кабеля/жилы, не с полями Pair), а также `usePlints.test.ts` и
+  `useCableBatch.test.ts` в затронутых частях.
+- **Изменено:**
+  - `usePlints.ts`: старт нумерации считается по `display_number`; при создании
+    пары пишутся `display_number` и `local_index = (display_number % 10) + 1`
+    в `record` и `payload`; комментарий и лимит 99 переименованы под
+    `display_number`. `cableId` не записывается: новая пара создаётся без
+    подключённого кабеля, а привязка кабеля выполняется отдельно.
+  - `useCableBatch.ts`: сортировка пар и выбор диапазонов «От»/«К» переведены на
+    `display_number`; при равном `display_number` порядок уточняется по
+    `local_index`. `cableId` здесь не фильтруется: composable создаёт/дополняет
+    `Core` и не управляет прямой привязкой `Pair.cableId`.
+  - `useCableBatch.test.ts`: тип мока пары заменён на `Partial<PairRecord> & { id }`
+    (поддерживает `local_index`/`cableId`), все `pair_number` в фикстурах заменены
+    на `display_number`, в reload-фикстуру добавлены `local_index` и `cableId`.
+  - `usePlints.test.ts`: все ожидания и фикстуры переведены на `display_number`,
+    в ожидаемые записи/ payload добавлен `local_index`, в seed-моки — `local_index`
+    (и `cableId` в одном из наборов данных), добавлены проверки `local_index` для
+    диапазонов и сквозной нумерации.
+- **Тесты:** `usePlints.test.ts` — 56 passed; `useCableBatch.test.ts` — 39 passed.
+- **Проверки:**
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **633 passed (26 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 248 warnings, exit 0 — зелёный |
+
+- **Среда:** проверки выполнены встроенным Node v24.22.3 (системный Node v20.12.2
+  несовместим с установленным `jsdom`); зависимости и конфигурация не менялись.
+- **Наблюдения:** в `usePlints.ts` по-прежнему сохранены прежние ограничения
+  `pair_count` 1–100 и `display_number` ≤ 99, а не правило строго 10 пар на плинт
+  и лимит `MAX_PAIRS_PER_BOX` из `docs/PROJECT-RULES.md`. Это отдельная задача
+  бизнес-логики; текущий рефакторинг сохраняет наблюдаемое поведение, меняя поля
+  и добавляя `local_index`. Совместимый легаси-тип `StoredPairRecord` остаётся в
+  `src/db/types.ts` для пока не переведённых `src/views/**` и `src/utils/**`.
+- **Коммит:** агентом не выполнялся, push и CI не запускались.

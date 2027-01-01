@@ -410,7 +410,7 @@ describe('usePlints: load — ошибки', () => {
 })
 
 describe('usePlints: create — плинт и пары', () => {
-  it('без существующих плинтов создаёт плинт и одну пару с pair_number 0', async () => {
+  it('без существующих плинтов создаёт плинт и одну пару с display_number 0', async () => {
     const api = usePlints()
 
     const record = await createOk(api, { box: 'box-1', number: '1', pair_count: 1 })
@@ -427,7 +427,8 @@ describe('usePlints: create — плинт и пары', () => {
     const expectedPairRecord = {
       id: 'id-2',
       plint: 'id-1',
-      pair_number: 0,
+      display_number: 0,
+      local_index: 1,
       label: '1-0',
       line: null,
       cable_connected: false,
@@ -437,7 +438,8 @@ describe('usePlints: create — плинт и пары', () => {
     const expectedPairPayload = {
       id: 'id-2',
       plint: 'id-1',
-      pair_number: 0,
+      display_number: 0,
+      local_index: 1,
       label: '1-0',
       line: null,
       cable_connected: false,
@@ -505,7 +507,8 @@ describe('usePlints: create — плинт и пары', () => {
     expect(entries[1].record).toMatchObject({
       id: 'id-2',
       plint: 'id-1',
-      pair_number: 0,
+      display_number: 0,
+      local_index: 1,
       label: '5-0',
       line: null,
       cable_connected: false,
@@ -515,24 +518,25 @@ describe('usePlints: create — плинт и пары', () => {
     expect(entries[2].record).toMatchObject({
       id: 'id-3',
       plint: 'id-1',
-      pair_number: 1,
+      display_number: 1,
+      local_index: 2,
       label: '5-1',
     })
     expect(entries[1].payload).not.toHaveProperty('created')
     expect(entries[1].payload).not.toHaveProperty('updated')
   })
 
-  it('нумерация пар стартует с max(pair_number) плинтов этого бокса + 1, игнорируя другие боксы', async () => {
+  it('нумерация пар стартует с max(display_number) плинтов этого бокса + 1, игнорируя другие боксы', async () => {
     seedPlints([
       { id: 'pA', box: 'box-1', number: 'A', pair_count: 10 },
       { id: 'pB', box: 'box-1', number: 'B', pair_count: 10 },
       { id: 'pC', box: 'box-2', number: 'C', pair_count: 10 },
     ])
     seedPairs([
-      { id: 'a1', plint: 'pA', pair_number: 2 },
-      { id: 'a2', plint: 'pA', pair_number: 5 },
-      { id: 'b1', plint: 'pB', pair_number: 3 },
-      { id: 'c1', plint: 'pC', pair_number: 999 },
+      { id: 'a1', plint: 'pA', display_number: 2, local_index: 3, cableId: 'cable-1' },
+      { id: 'a2', plint: 'pA', display_number: 5, local_index: 6 },
+      { id: 'b1', plint: 'pB', display_number: 3, local_index: 4 },
+      { id: 'c1', plint: 'pC', display_number: 999, local_index: 10 },
     ])
     const api = usePlints()
 
@@ -544,7 +548,7 @@ describe('usePlints: create — плинт и пары', () => {
     expect(h.pairsByPlintToArray).not.toHaveBeenCalled()
 
     const pairs = pairEntries(h.saveBatchCreates.mock.calls[0][0]).map((entry) => entry.record)
-    expect(pairs.map((pair) => pair.pair_number)).toEqual([6, 7, 8])
+    expect(pairs.map((pair) => pair.display_number)).toEqual([6, 7, 8])
     expect(pairs.map((pair) => pair.label)).toEqual(['7-0', '7-1', '7-2'])
     expect(pairs.map((pair) => pair.id)).toEqual(['id-2', 'id-3', 'id-4'])
   })
@@ -558,7 +562,7 @@ describe('usePlints: create — плинт и пары', () => {
     expect(h.pairsByPlintsToArray).toHaveBeenCalledWith(['pA'])
 
     const pairs = pairEntries(h.saveBatchCreates.mock.calls[0][0]).map((entry) => entry.record)
-    expect(pairs.map((pair) => pair.pair_number)).toEqual([0, 1])
+    expect(pairs.map((pair) => pair.display_number)).toEqual([0, 1])
     expect(pairs.map((pair) => pair.label)).toEqual(['2-0', '2-1'])
   })
 
@@ -573,7 +577,11 @@ describe('usePlints: create — плинт и пары', () => {
     const entries = h.saveBatchCreates.mock.calls[0][0]
     expect(entries).toHaveLength(2)
     expect(entries[0].payload).toMatchObject({ pair_count: 0 })
-    expect(entries[1].record).toMatchObject({ pair_number: 0, label: '1-0' })
+    expect(entries[1].record).toMatchObject({
+      display_number: 0,
+      local_index: 1,
+      label: '1-0',
+    })
   })
 
   it('отрицательный pair_count → создаётся 1 пара, значение в record остаётся отрицательным', async () => {
@@ -598,8 +606,9 @@ describe('usePlints: create — плинт и пары', () => {
     expect(entries).toHaveLength(101)
     const pairs = pairEntries(entries)
     expect(pairs).toHaveLength(100)
-    expect(pairs[0].record.pair_number).toBe(0)
-    expect(pairs[99].record.pair_number).toBe(99)
+    expect(pairs[0].record.display_number).toBe(0)
+    expect(pairs[99].record.display_number).toBe(99)
+    expect(pairs[99].record.local_index).toBe(10)
     expect(pairs[99].record.id).toBe('id-101')
     expect(pairs[99].record.label).toBe('1-99')
   })
@@ -612,7 +621,7 @@ describe('usePlints: create — плинт и пары', () => {
     expect(record.pair_count).toBe(2.5)
     const entries = h.saveBatchCreates.mock.calls[0][0]
     expect(pairEntries(entries)).toHaveLength(3)
-    expect(pairEntries(entries).map((entry) => entry.record.pair_number)).toEqual([0, 1, 2])
+    expect(pairEntries(entries).map((entry) => entry.record.display_number)).toEqual([0, 1, 2])
   })
 
   it('pair_count NaN → создаётся минимум 1 пара (исправление бага)', async () => {
@@ -624,13 +633,13 @@ describe('usePlints: create — плинт и пары', () => {
     expect(entries).toHaveLength(2)
     expect(entries[0].collection).toBe('plints')
     expect(entries[1].collection).toBe('pairs')
-    expect(entries[1].record.pair_number).toBe(0)
+    expect(entries[1].record.display_number).toBe(0)
     expect(ids(api)).toEqual(['id-1'])
   })
 
-  it('pair_number ограничен 99: после max 99 пары не создаются (исправление бага)', async () => {
+  it('display_number ограничен 99: после max 99 пары не создаются (исправление бага)', async () => {
     seedPlints([{ id: 'pPrev', box: 'box-1', number: 'prev', pair_count: 10 }])
-    seedPairs([{ id: 'x', plint: 'pPrev', pair_number: 99 }])
+    seedPairs([{ id: 'x', plint: 'pPrev', display_number: 99, local_index: 10 }])
     const api = usePlints()
     const record = await createOk(api, { box: 'box-1', number: 'next', pair_count: 2 })
     const pairs = pairEntries(h.saveBatchCreates.mock.calls[0][0]).map((entry) => entry.record)
@@ -641,15 +650,16 @@ describe('usePlints: create — плинт и пары', () => {
     expect(ids(api)).toEqual(['pPrev', 'id-1'])
   })
 
-  it('pair_number 99 разрешён, 100 — уже нет: max 95 + 10 пар → пары 96–99', async () => {
+  it('display_number 99 разрешён, 100 — уже нет: max 95 + 10 пар → пары 96–99', async () => {
     seedPlints([{ id: 'pPrev', box: 'box-1', number: 'prev', pair_count: 10 }])
-    seedPairs([{ id: 'x', plint: 'pPrev', pair_number: 95 }])
+    seedPairs([{ id: 'x', plint: 'pPrev', display_number: 95, local_index: 6 }])
     const api = usePlints()
 
     await createOk(api, { box: 'box-1', number: 'next', pair_count: 10 })
 
     const pairs = pairEntries(h.saveBatchCreates.mock.calls[0][0]).map((entry) => entry.record)
-    expect(pairs.map((pair) => pair.pair_number)).toEqual([96, 97, 98, 99])
+    expect(pairs.map((pair) => pair.display_number)).toEqual([96, 97, 98, 99])
+    expect(pairs.map((pair) => pair.local_index)).toEqual([7, 8, 9, 10])
     expect(pairs.map((pair) => pair.label)).toEqual(['next-0', 'next-1', 'next-2', 'next-3'])
     expect(h.generatePbId).toHaveBeenCalledTimes(5)
   })
@@ -665,7 +675,8 @@ describe('usePlints: create — плинт и пары', () => {
     expect(h.generatePbId).toHaveBeenCalledTimes(6)
     expect(h.saveBatchCreates).toHaveBeenCalledTimes(2)
     expect(h.transaction).toHaveBeenCalledTimes(2)
-    expect(h.store.pairs.map((pair) => pair.pair_number)).toEqual([0, 1, 2, 3])
+    expect(h.store.pairs.map((pair) => pair.display_number)).toEqual([0, 1, 2, 3])
+    expect(h.store.pairs.map((pair) => pair.local_index)).toEqual([1, 2, 3, 4])
     expect(h.store.pairs.map((pair) => pair.label)).toEqual(['1-0', '1-1', '2-0', '2-1'])
     expect(ids(api)).toEqual(['id-1', 'id-4'])
   })
@@ -1018,8 +1029,8 @@ describe('usePlints: update', () => {
   it('pair_count в патче сохраняется, но пары не пересоздаются и не удаляются', async () => {
     seedPlints([{ id: 'p1', box: 'box-1', number: '1', pair_count: 10 }])
     seedPairs([
-      { id: 'x1', plint: 'p1', pair_number: 0 },
-      { id: 'x2', plint: 'p1', pair_number: 1 },
+      { id: 'x1', plint: 'p1', display_number: 0, local_index: 1 },
+      { id: 'x2', plint: 'p1', display_number: 1, local_index: 2 },
     ])
     const api = usePlints()
 
@@ -1114,9 +1125,9 @@ describe('usePlints: remove', () => {
   it('есть пары → ошибка с количеством, saveDelete и load не вызываются', async () => {
     seedPlints([{ id: 'p1', box: 'box-1', number: '1', pair_count: 10 }])
     seedPairs([
-      { id: 'x1', plint: 'p1', pair_number: 0 },
-      { id: 'x2', plint: 'p1', pair_number: 1 },
-      { id: 'x3', plint: 'p1', pair_number: 2 },
+      { id: 'x1', plint: 'p1', display_number: 0, local_index: 1 },
+      { id: 'x2', plint: 'p1', display_number: 1, local_index: 2 },
+      { id: 'x3', plint: 'p1', display_number: 2, local_index: 3 },
     ])
     const api = usePlints()
     await api.load()
