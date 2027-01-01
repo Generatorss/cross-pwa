@@ -2195,3 +2195,35 @@ API > возвращает ровно шесть членов API`. Ожидае
   и добавляя `local_index`. Совместимый легаси-тип `StoredPairRecord` остаётся в
   `src/db/types.ts` для пока не переведённых `src/views/**` и `src/utils/**`.
 - **Коммит:** агентом не выполнялся, push и CI не запускались.
+
+---
+
+## Composable журнала событий useEvents
+
+- **Задача:** создать composable для таблицы `events` (временное исключение из
+  `AGENTS.md`).
+- **Прочитано:** `docs/PROJECT-RULES.md` (раздел о событии как append-only записи
+  журнала), `src/db/index.ts` (схема v13, таблица `events` и её индексы),
+  `src/db/types.ts` (`EventRecord`), `src/utils/id.ts` (`generatePbId`),
+  `src/utils/journalLegend.test.ts` (образец `vi.mock('@/db')`), `vite.config.ts`.
+- **Создано:**
+  - `src/composables/useEvents.ts`: `createEvent` (генерирует `id` через
+    `generatePbId`, добавляет запись в `db.events` и возвращает её),
+    `listEventsByEntity` (по составному индексу `[entityType+entityId]`),
+    `listEventsByType` (по индексу `eventType`). Оба списка сортируются по
+    `occurredAt` DESC через `localeCompare`. `useEvents()` возвращает три метода.
+  - `src/composables/useEvents.test.ts`: `fake-indexeddb/auto` + мок `@/db`,
+    возвращающий настоящую Dexie-БД с той же схемой `events`; 5 тестов —
+    создание и сохранение записи, состав возвращаемого объекта, фильтр по
+    сущности, фильтр по типу, сортировка DESC для обоих списков.
+- **Проверки:**
+
+| Команда | Результат |
+|---|---|
+| `npm run test` | **638 passed (27 файлов)** — зелёный |
+| `npm run typecheck` | **0 ошибок**, exit 0 — зелёный |
+| `npm run lint` | **0 errors**, 248 warnings, exit 0 — зелёный |
+
+- **Среда:** проверки выполнены встроенным Node v24.22.3 (системный Node v20.12.2
+  несовместим с установленным `jsdom`); зависимости и конфигурация не менялись.
+- **Коммит:** агентом не выполнялся, push и CI не запускались.
